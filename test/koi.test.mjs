@@ -14,13 +14,13 @@ const bends = (f) => Array.from({ length: 7 }, (_, k) => {
 });
 
 test('the tune is the chosen one, and a world starts with it', () => {
-  assert.deepEqual({ ...KOI_DEFAULT }, { headFlex: 1.25, tailWave: 1.15, speed: 1.05, curiosity: 1.5 });
+  assert.deepEqual({ ...KOI_DEFAULT }, { headFlex: 1.05, tailWave: 1.15, speed: 1.3, curiosity: 2 });
   assert.deepEqual(createWorld({ seed: 'k' }).koi, { ...KOI_DEFAULT });
 });
 
 test('the tune is held to its range, steps of .05, and ignores nonsense', () => {
   const tune = tuneKoi({ ...KOI_DEFAULT }, { headFlex: 99, tailWave: -3, speed: '1.12', curiosity: 'fast', other: 1 });
-  assert.deepEqual(tune, { headFlex: 1.75, tailWave: 0.75, speed: 1.1, curiosity: 1.5 });
+  assert.deepEqual(tune, { headFlex: 1.75, tailWave: 0.75, speed: 1.1, curiosity: 2 });
   assert.deepEqual(tuneKoi({ ...KOI_DEFAULT }, null), { ...KOI_DEFAULT });
 });
 

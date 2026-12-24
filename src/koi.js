@@ -23,7 +23,7 @@ import { optics } from './water.js';
  *  curiosity  how short and curved the runs are
  * Bend changes only in size: beats, stride and the speed of the wave stay the lab's.
  */
-export const KOI_DEFAULT = Object.freeze({ headFlex: 1.25, tailWave: 1.15, speed: 1.05, curiosity: 1.5 });
+export const KOI_DEFAULT = Object.freeze({ headFlex: 1.05, tailWave: 1.15, speed: 1.3, curiosity: 2 });
 export const KOI_RANGE = Object.freeze({
   headFlex: [0.75, 1.75],
   tailWave: [0.75, 1.45],
@@ -40,7 +40,7 @@ export function tuneKoi(tune, values) {
   return tune;
 }
 
-/** Reads `?koi=1.25,1.15,1.05,1.5` or `?koi={"headFlex":1.25,...}` from the page address. Returns null when there is none. */
+/** Reads `?koi=1.05,1.15,1.3,2` or `?koi={"headFlex":1.05,...}` from the page address. Returns null when there is none. */
 export function koiFromURL() {
   const text = new URLSearchParams(globalThis.location?.search ?? '').get('koi')?.trim();
   if (!text) return null;

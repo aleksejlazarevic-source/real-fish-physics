@@ -43,7 +43,7 @@ import { createWorld } from './src/world.js'; // or 'real-fish-physics/world' wh
 const world = createWorld({
   seed: 'demo',          // string | number | null (omit/null for crypto random)
   activity: 'roam',      // 'roam' | 'calm' | 'lively'
-  koi: { speed: 1.05 },  // optional: headFlex, tailWave, speed, curiosity
+  koi: { speed: 1.3 },   // optional: headFlex, tailWave, speed, curiosity
 });
 
 // Fixed 120 Hz physics step (world dimensions: 2400 x 1350)
@@ -77,7 +77,7 @@ world.tuneKoi({ headFlex: 1.3 }); // returns clamped { headFlex, tailWave, speed
   const lagoon = await createLagoon(document.getElementById('tank'), {
     activity: 'calm',
     // assets: '/fish/', // required with bundlers (copy assets/ to public/fish/, keep trailing slash)
-    koi: { headFlex: 1.25, tailWave: 1.15, speed: 1.05, curiosity: 1.5 },
+    koi: { headFlex: 1.05, tailWave: 1.15, speed: 1.3, curiosity: 2 },
     onRate: (fps) => console.log(fps),
   });
 

@@ -47,14 +47,14 @@ python3 -m http.server 8000   # any static server will do
 
 Open <http://localhost:8000>. Tap the water to beckon the nearest swimmer. It steers there under its own power, so a koi arrives and the ray, which needs a wide circle, often just glides past. Add `?seed=anything` to the address to replay one run exactly.
 
-**Koi Tune**, in the bar below the water, opens four sliders that act on the koi as they swim. Copy Values gives you the numbers. Put them in the address to start there: `?koi=1.25,1.15,1.05,1.5`, in the order below, or the copied text itself.
+**Koi Tune**, in the bar below the water, opens four sliders that act on the koi as they swim. Copy Values gives you the numbers. Put them in the address to start there: `?koi=1.05,1.15,1.3,2`, in the order below, or the copied text itself.
 
 | Slider | Name in code | Default | Range | |
 |---|---|---|---|---|
-| Shoulder / head flex | `headFlex` | 1.25 | 0.75 to 1.75 | bend at the shoulders, times the trout's |
+| Shoulder / head flex | `headFlex` | 1.05 | 0.75 to 1.75 | bend at the shoulders, times the trout's |
 | Tail wave strength | `tailWave` | 1.15 | 0.75 to 1.45 | bend at the tail, times the trout's |
-| Swim speed | `speed` | 1.05 | 0.6 to 1.4 | cruising speed; the beat follows by itself |
-| Curious curves | `curiosity` | 1.5 | 0.5 to 2 | short, winding runs or long ones |
+| Swim speed | `speed` | 1.3 | 0.6 to 1.4 | cruising speed; the beat follows by itself |
+| Curious curves | `curiosity` | 2 | 0.5 to 2 | short, winding runs or long ones |
 
 ### Put the lagoon on your page
 
@@ -117,7 +117,7 @@ llms.txt        concise API guide for agents      test/          node --test
 **Data used in the code**
 
 - Shark stroke: Berio F., Morerod C., Di Santo V. (2025). *Speed-dependent locomotor patterns during steady swimming in a demersal shark.* Journal of Fish Biology 107, 394–405. [doi:10.1111/jfb.70043](https://doi.org/10.1111/jfb.70043). Midlines from [fberio/scanicula_steady_swimming](https://github.com/fberio/scanicula_steady_swimming), MIT. The animal in the lab was a small-spotted catshark, so the reef sharks here borrow a relative's stroke.
-- Koi stroke: Di Santo V., Goerig E., et al., with G. V. Lauder (2021). *Convergence of undulatory swimming kinematics across a diversity of fishes.* PNAS 118 (49), e2113206118. [doi:10.1073/pnas.2113206118](https://doi.org/10.1073/pnas.2113206118). Midlines from Dryad, [doi:10.5061/dryad.bg79cnp9x](https://doi.org/10.5061/dryad.bg79cnp9x), CC0. The three trials (clips 220, 227 and 88) are brook trout at 0.81, 1.53 and 1.79 body lengths a second, one tail beat each. There are no koi in that data, so the koi here borrow a trout's stroke, with the bend enlarged by eye: 1.25 times at the shoulders, easing to 1.15 at the tail. Their turns, fins and choice of course are by eye too.
+- Koi stroke: Di Santo V., Goerig E., et al., with G. V. Lauder (2021). *Convergence of undulatory swimming kinematics across a diversity of fishes.* PNAS 118 (49), e2113206118. [doi:10.1073/pnas.2113206118](https://doi.org/10.1073/pnas.2113206118). Midlines from Dryad, [doi:10.5061/dryad.bg79cnp9x](https://doi.org/10.5061/dryad.bg79cnp9x), CC0. The three trials (clips 220, 227 and 88) are brook trout at 0.81, 1.53 and 1.79 body lengths a second, one tail beat each. There are no koi in that data, so the koi here borrow a trout's stroke, with the bend tuned by eye: 1.05 times at the shoulders, easing to 1.15 at the tail. Their turns, fins and choice of course are by eye too.
 - Shark turns and ray wingbeat: measured by us from overhead videos. Only numbers were kept; there is no footage in this repository. The ray clips are linked at the top of its source file.
 - Some values were tuned by eye until they moved like the videos. The comments say which. This is animation informed by measurement, not a validated biomechanical model.
 
