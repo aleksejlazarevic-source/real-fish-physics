@@ -3,13 +3,13 @@ export type Activity = 'roam' | 'calm' | 'lively';
 export type Species = 'ray' | 'leopard' | 'sanke' | 'kohaku' | 'yamabuki' | 'blacktip';
 
 export interface KoiTune {
-  /** Bend at the shoulders, as a multiple of the lab trout midline (0.75..1.75, default 1.25). */
+  /** Bend at the shoulders, as a multiple of the lab trout midline (0.75..1.75, default 1.05). */
   headFlex: number;
   /** Bend at the tail, as a multiple of the lab trout midline (0.75..1.45, default 1.15). */
   tailWave: number;
-  /** Cruising speed multiplier; tail-beat frequency follows automatically (0.6..1.4, default 1.05). */
+  /** Cruising speed multiplier; tail-beat frequency follows automatically (0.6..1.4, default 1.3). */
   speed: number;
-  /** Course curvature and run length multiplier (0.5..2.0, default 1.5). */
+  /** Course curvature and run length multiplier (0.5..2.0, default 2). */
   curiosity: number;
 }
 
@@ -58,7 +58,7 @@ export interface RayMesh {
   /**
    * Interleaved vertex buffer: 8 floats per vertex [x, y, height, flex, u, v, normalX, normalY],
    * where `height` is absolute height above the seabed (already includes `f.z`).
-   * Only vertices referenced by `index` are valid; unused slots remain at (0, 0).
+   * Only vertices referenced by `index` are valid; ignore unreferenced slots.
    */
   verts: Float32Array;
   /** Triangle index buffer for the wing sheet and whip tail. */

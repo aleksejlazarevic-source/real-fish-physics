@@ -4,7 +4,7 @@ Reef sharks, a spotted eagle ray and pond koi that swim the way real ones do. Se
 
 [![Six swimmers roaming a turquoise lagoon](media/preview.webp)](https://aleksejlazarevic-source.github.io/real-fish-physics/)
 
-**[▶ Live demo](https://aleksejlazarevic-source.github.io/real-fish-physics/)** · [`standalone.html`](standalone.html) (single file, double-click to run) · [`llms.txt`](llms.txt) (agent API guide)
+**[▶ Live demo](https://aleksejlazarevic-source.github.io/real-fish-physics/)** · [`standalone.html`](standalone.html) (single file, double-click to run) · [`AGENTS.md`](AGENTS.md) & [`llms.txt`](llms.txt) (agent guides)
 
 ## Why fish on the web look fake
 
@@ -107,6 +107,7 @@ src/engine.js   display loop, camera, sprites     src/sharks.js  src/ray.js  src
 src/world.js    the simulation, no DOM            src/water.js   seabed, caustics, refraction, shading
 src/course.js   memory and walls                  src/rng.js     per-animal random streams
 src/data/       lab strokes, tracked turns        types/         TypeScript declarations (.d.ts)
+examples/       Node, Canvas 2D & React starters  AGENTS.md      integration guide & gotchas for coding agents
 llms.txt        concise API guide for agents      test/          node --test
 ```
 

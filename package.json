@@ -48,6 +48,8 @@
     "src",
     "assets",
     "types",
+    "examples",
+    "AGENTS.md",
     "llms.txt",
     "THIRD_PARTY_NOTICES.md"
   ],

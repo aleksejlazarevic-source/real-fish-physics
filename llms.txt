@@ -5,6 +5,7 @@
 - **Repository:** https://github.com/aleksejlazarevic-source/real-fish-physics
 - **Live Demo:** https://aleksejlazarevic-source.github.io/real-fish-physics/
 - **Standalone File:** https://aleksejlazarevic-source.github.io/real-fish-physics/standalone.html
+- **Agent Integration Guide:** https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/AGENTS.md
 - **License:** MIT (catshark midlines MIT, trout midlines CC0; see THIRD_PARTY_NOTICES.md)
 
 ## Install
@@ -94,7 +95,11 @@ world.tuneKoi({ headFlex: 1.3 }); // returns clamped { headFlex, tailWave, speed
 
 ## Source map (raw files for agents)
 
+- [AGENTS.md](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/AGENTS.md): Integration gotchas, buffer layouts, React StrictMode/bundler notes, and customization map
 - [README.md](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/README.md): Overview, measurements, controls, and scientific references
+- [examples/node-headless.mjs](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/examples/node-headless.mjs): Minimal Node.js 120 Hz headless physics example
+- [examples/canvas2d-headless.html](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/examples/canvas2d-headless.html): Custom HTML5 Canvas 2D renderer driven purely by `src/world.js`
+- [examples/react-lagoon.tsx](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/examples/react-lagoon.tsx): StrictMode-safe React + Vite wrapper for `createLagoon()`
 - [src/world.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/world.js): Headless 120 Hz simulation loop and public world API
 - [src/engine.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/engine.js): WebGL2 display loop, camera tracking, interpolation, and resize/visibility handling
 - [src/sharks.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/sharks.js): Reef shark thrust/drag kinematics, lab midlines, tracked turns, and shader

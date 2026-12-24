@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Headless Canvas 2D Example — real-fish-physics</title>
+<style>
+  * { box-sizing: border-box; margin: 0 }
+  body { min-height: 100vh; display: grid; place-items: center; background: #071e24; color: #cdeae5; font: 500 13px/1.4 system-ui, sans-serif }
+  canvas { width: min(96vw, 1120px); aspect-ratio: 16/9; border-radius: 12px; background: #0d3a42; cursor: crosshair; display: block }
+  p { margin-top: 10px; opacity: .8; text-align: center }
+</style>
+</head>
+<body>
+<main>
+  <canvas id="c"></canvas>
+  <p>Custom Canvas 2D renderer driven purely by <code>src/world.js</code> (no WebGL). Click anywhere to beckon.</p>
+</main>
+<script type="module">
+  // In an installed npm project, replace '../src/world.js' with 'real-fish-physics/world'.
+  import { createWorld } from '../src/world.js';
+
+  const X = 2400;
+  const Y = 1350;
+  const dt = 1 / 120;
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const world = createWorld({ activity: 'roam' });
+
+  const COLORS = {
+    ray: '#4ec4c4',
+    leopard: '#d8b46c',
+    blacktip: '#9cb5bd',
+    sanke: '#f26038',
+    kohaku: '#f7f3eb',
+    yamabuki: '#f2c14e',
+  };
+
+  let dpr = 1;
+  function resize() {
+    dpr = Math.min(2, devicePixelRatio || 1);
+    canvas.width = Math.round(canvas.clientWidth * dpr);
+    canvas.height = Math.round(canvas.clientHeight * dpr);
+  }
+  addEventListener('resize', resize);
+  resize();
+
+  canvas.addEventListener('pointerdown', (e) => {
+    const r = canvas.getBoundingClientRect();
+    world.beckon(((e.clientX - r.left) / r.width) * X, ((e.clientY - r.top) / r.height) * Y);
+  });
+
+  function drawRay(f, sx, sy) {
+    // Only vertices referenced by f.mesh.index are valid; read blended coordinates from f.view.ribs.
+    const v = f.view.ribs;
+    const idx = f.mesh.index;
+    ctx.beginPath();
+    for (let i = 0; i < f.mesh.disc; i += 3) {
+      const a = idx[i] * 8, b = idx[i + 1] * 8, c = idx[i + 2] * 8;
+      ctx.moveTo(v[a] * sx, v[a + 1] * sy);
+      ctx.lineTo(v[b] * sx, v[b + 1] * sy);
+      ctx.lineTo(v[c] * sx, v[c + 1] * sy);
+      ctx.closePath();
+    }
+    ctx.strokeStyle = 'rgba(78, 196, 196, 0.32)';
+    ctx.lineWidth = dpr;
+    ctx.stroke();
+
+    // Spine + 20-link whip tail
+    ctx.beginPath();
+    f.view.points.forEach((p, i) => (i ? ctx.lineTo(p.x * sx, p.y * sy) : ctx.moveTo(p.x * sx, p.y * sy)));
+    ctx.strokeStyle = COLORS.ray;
+    ctx.lineWidth = 2.5 * dpr;
+    ctx.stroke();
+  }
+
+  function drawSpineSwimmer(f, sx, sy) {
+    const pts = f.view.points;
+    const width = f.species === 'leopard' || f.species === 'blacktip' ? 60 : 40;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < pts.length - 1; i++) {
+      const u = i / (pts.length - 1);
+      const profile = Math.sin(Math.pow(u, 0.65) * Math.PI);
+      ctx.beginPath();
+      ctx.moveTo(pts[i].x * sx, pts[i].y * sy);
+      ctx.lineTo(pts[i + 1].x * sx, pts[i + 1].y * sy);
+      ctx.strokeStyle = COLORS[f.species];
+      ctx.lineWidth = Math.max(1.5 * dpr, width * profile * sx);
+      ctx.stroke();
+    }
+  }
+
+  let last = 0, owed = 0;
+  function frame(now) {
+    if (last) owed += Math.min(0.05, (now - last) * 0.001);
+    last = now;
+    while (owed >= dt) { world.step(); owed -= dt; }
+    world.interpolate(owed / dt);
+
+    const sx = canvas.width / X, sy = canvas.height / Y;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Draw deepest-first using world.layers
+    for (const f of world.layers) {
+      if (f.species === 'ray') drawRay(f, sx, sy);
+      else drawSpineSwimmer(f, sx, sy);
+    }
+
+    if (world.ripple) {
+      const age = world.clock - world.ripple.t;
+      if (age >= 0 && age < 1.2) {
+        ctx.beginPath();
+        ctx.arc(world.ripple.x * sx, world.ripple.y * sy, (8 + age * 180) * sx, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(210, 255, 250, ${(1 - age / 1.2) ** 2})`;
+        ctx.lineWidth = 2 * dpr;
+        ctx.stroke();
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>
