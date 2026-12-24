@@ -1,13 +1,56 @@
 {
   "name": "real-fish-physics",
   "version": "1.1.0",
-  "description": "Real-motion WebGL2 fish physics: lab-midline reef sharks, a banking eagle ray and lab-stroke koi. Zero dependencies.",
+  "description": "Real-motion fish swimming for the web: reef sharks, a spotted eagle ray and koi, seen from above. WebGL2 renderer plus a headless JavaScript physics core. Zero dependencies.",
   "type": "module",
   "license": "MIT",
   "author": "Aleksej Lazarevic",
-  "repository": "github:aleksejlazarevic-source/real-fish-physics",
-  "exports": { ".": "./src/engine.js", "./world": "./src/world.js" },
-  "files": ["src", "assets", "THIRD_PARTY_NOTICES.md"],
+  "homepage": "https://aleksejlazarevic-source.github.io/real-fish-physics/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aleksejlazarevic-source/real-fish-physics.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aleksejlazarevic-source/real-fish-physics/issues"
+  },
+  "keywords": [
+    "fish-physics",
+    "fish-simulation",
+    "swimming-kinematics",
+    "procedural-animation",
+    "procedural-fish",
+    "aquarium",
+    "koi-pond",
+    "koi",
+    "shark",
+    "eagle-ray",
+    "mobuliform",
+    "spine-kinematics",
+    "biomechanics",
+    "webgl2",
+    "webgl",
+    "simulation",
+    "zero-dependencies"
+  ],
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/engine.js"
+    },
+    "./world": {
+      "types": "./types/world.d.ts",
+      "default": "./src/world.js"
+    },
+    "./assets/*": "./assets/*"
+  },
+  "files": [
+    "src",
+    "assets",
+    "types",
+    "llms.txt",
+    "THIRD_PARTY_NOTICES.md"
+  ],
   "scripts": {
     "start": "python3 -m http.server 8000",
     "test": "node --test",
