@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createWorld } from '../src/world.js';
 import { KOI_DEFAULT } from '../src/koi.js';
+import { wrap } from '../src/math.js';
 
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
@@ -20,10 +21,11 @@ test('package.json exposes types, keywords, exports, assets subpath, and publish
   assert.equal(pkg.exports['./world'].default, './src/world.js');
   assert.equal(pkg.exports['./assets/*'], './assets/*');
   assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.length >= 10);
-  for (const entry of ['src', 'assets', 'types', 'examples', 'AGENTS.md', 'llms.txt', 'THIRD_PARTY_NOTICES.md']) {
+  for (const entry of ['src', 'assets', 'types', 'examples', 'llms.txt', 'THIRD_PARTY_NOTICES.md']) {
     assert.ok(pkg.files.includes(entry), `missing ${entry} in package.json files`);
     assert.ok(existsSync(new URL(entry, root)), `missing path ${entry}`);
   }
+  assert.ok(!pkg.files.includes('AGENTS.md'), 'AGENTS.md is contributor-only and should not be in package files');
   assert.ok(existsSync(new URL('types/index.d.ts', root)));
   assert.ok(existsSync(new URL('types/world.d.ts', root)));
   assert.match(read('.gitattributes'), /standalone\.html\s+linguist-generated/);
@@ -51,11 +53,12 @@ test('index.html carries canonical, OpenGraph, Twitter, absolute llms.txt link, 
   assert.ok(types.includes('WebApplication'));
 });
 
-test('llms.txt, AGENTS.md, and sitemap.xml are present, consistent, and headless snippet executes cleanly', () => {
+test('llms.txt, AGENTS.md, and sitemap.xml are present, concise, and headless snippet executes cleanly', () => {
   const llms = read('llms.txt');
   assert.match(llms, /^# real-fish-physics/m);
   assert.match(llms, /npm install github:aleksejlazarevic-source\/real-fish-physics/);
-  assert.match(llms, /AGENTS\.md/);
+  assert.match(llms, /Math\.atan2\(p\[0\]\.y - p\[1\]\.y, p\[0\]\.x - p\[1\]\.x\)/);
+  assert.doesNotMatch(llms, /customization map/i);
   assert.match(llms, /createWorld/);
   assert.match(llms, /createLagoon/);
   assert.match(llms, /tuneKoi/);
@@ -67,21 +70,19 @@ test('llms.txt, AGENTS.md, and sitemap.xml are present, consistent, and headless
   new Function('createWorld', body)(createWorld);
 
   const agents = read('AGENTS.md');
-  assert.match(agents, /npm install github:aleksejlazarevic-source\/real-fish-physics/);
-  assert.match(agents, /f\.view\.points/);
-  assert.match(agents, /f\.view\.ribs/);
-  assert.match(agents, /examples\/node-headless\.mjs/);
-  assert.match(agents, /examples\/canvas2d-headless\.html/);
-  assert.match(agents, /examples\/react-lagoon\.tsx/);
+  assert.ok(Buffer.byteLength(agents, 'utf8') < 2000, 'AGENTS.md should stay a concise contributor guide (< 2 KB)');
+  assert.match(agents, /llms\.txt/);
+  assert.match(agents, /npm test/);
+  assert.match(agents, /npm run build/);
 
   const sitemap = read('sitemap.xml');
   assert.match(sitemap, /<loc>https:\/\/aleksejlazarevic-source\.github\.io\/real-fish-physics\/<\/loc>/);
   assert.match(sitemap, /<loc>https:\/\/aleksejlazarevic-source\.github\.io\/real-fish-physics\/llms\.txt<\/loc>/);
-  assert.match(sitemap, /<loc>https:\/\/aleksejlazarevic-source\.github\.io\/real-fish-physics\/AGENTS\.md<\/loc>/);
+  assert.doesNotMatch(sitemap, /AGENTS\.md/);
   assert.doesNotMatch(sitemap, /standalone\.html/);
 });
 
-test('examples exist, node-headless runs cleanly, and KOI_DEFAULT stays synced in docs/types', () => {
+test('examples exist, node-headless runs cleanly, and KOI_DEFAULT stays synced across README, llms.txt, and types', () => {
   for (const ex of ['examples/node-headless.mjs', 'examples/canvas2d-headless.html', 'examples/react-lagoon.tsx']) {
     assert.ok(existsSync(new URL(ex, root)), `missing ${ex}`);
   }
@@ -95,19 +96,32 @@ test('examples exist, node-headless runs cleanly, and KOI_DEFAULT stays synced i
   }
 
   const worldDts = read('types/world.d.ts');
-  const agentsMd = read('AGENTS.md');
+  const readme = read('README.md');
+  const llms = read('llms.txt');
+  const csv = [KOI_DEFAULT.headFlex, KOI_DEFAULT.tailWave, KOI_DEFAULT.speed, KOI_DEFAULT.curiosity].join(',');
+  assert.ok(readme.includes(`?koi=${csv}`), `README.md missing ?koi=${csv}`);
   for (const [k, v] of Object.entries(KOI_DEFAULT)) {
-    assert.match(worldDts, new RegExp(`default ${String(v).replace('.', '\\.')}[\\s\\S]{0,80}${k}:`), `types/world.d.ts default for ${k}`);
-    assert.match(agentsMd, new RegExp(`${k}: ${String(v).replace('.', '\\.')}`), `AGENTS.md default for ${k}`);
+    const val = String(v).replace('.', '\\.');
+    assert.match(worldDts, new RegExp(`default ${val}[\\s\\S]{0,80}${k}:`), `types/world.d.ts default for ${k}`);
+    assert.match(readme, new RegExp(`\`${k}\`\\s*\\|\\s*${val}\\s*\\|`), `README.md table default for ${k}`);
+    assert.match(llms, new RegExp(`${k}:\\s*${val}\\b`), `llms.txt default for ${k}`);
   }
 });
 
-test('documented runtime contract matches actual swimmer shapes, buffers, and ray.mesh.at()', () => {
+test('documented runtime contract matches swimmer shapes, buffers, ray.mesh.at(), and forward heading vector', () => {
   const world = createWorld({ seed: 'contract' });
   for (let i = 0; i < 600; i++) world.step();
   world.interpolate(0.5);
 
   const bySpecies = Object.fromEntries(world.swimmers.map((f) => [f.species, f]));
+
+  // Documented smoothed forward heading vector atan2(p[0].y - p[1].y, p[0].x - p[1].x) agrees with f.h
+  for (const f of world.swimmers) {
+    const p = f.view.points;
+    const forward = Math.atan2(p[0].y - p[1].y, p[0].x - p[1].x);
+    const err = Math.abs(wrap(forward - f.h));
+    assert.ok(err < 0.45, `${f.species} forward vector differed from f.h by ${err.toFixed(3)} rad`);
+  }
 
   // Ray mesh.at(s) takes 1 arg and returns { x, y, a, z }
   const sample = bySpecies.ray.mesh.at(0.5);

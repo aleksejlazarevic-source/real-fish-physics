@@ -6,7 +6,6 @@ import { createWorld } from '../src/world.js';
 const world = createWorld({
   seed: 'example',
   activity: 'roam',
-  koi: { headFlex: 1.05, tailWave: 1.15, speed: 1.3, curiosity: 2 },
 });
 
 // Advance 2 seconds at 120 Hz, then beckon the nearest swimmer toward the center.

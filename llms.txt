@@ -5,10 +5,9 @@
 - **Repository:** https://github.com/aleksejlazarevic-source/real-fish-physics
 - **Live Demo:** https://aleksejlazarevic-source.github.io/real-fish-physics/
 - **Standalone File:** https://aleksejlazarevic-source.github.io/real-fish-physics/standalone.html
-- **Agent Integration Guide:** https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/AGENTS.md
 - **License:** MIT (catshark midlines MIT, trout midlines CC0; see THIRD_PARTY_NOTICES.md)
 
-## Install
+## Install & package exports
 
 `real-fish-physics` is not published on the npm registry. Install directly from GitHub or clone the repository:
 
@@ -20,7 +19,20 @@ npm install github:aleksejlazarevic-source/real-fish-physics
 git clone https://github.com/aleksejlazarevic-source/real-fish-physics
 ```
 
-**Bundler note (Vite, webpack, esbuild, Next.js):** `createLagoon()` loads `.webp` sprites at runtime via `new URL(file, new URL('../assets/', import.meta.url))`. Copy `assets/` into your static public directory (for example `public/fish/`) and pass `{ assets: '/fish/' }` (the trailing slash is required), or supply a custom `resolve(filename)` callback.
+Only three package export paths are exposed in `package.json` (`src/math.js` and other internal files are **not** exported):
+- `real-fish-physics` → `createLagoon` (`src/engine.js`)
+- `real-fish-physics/world` → `createWorld`, `ACTIVITIES` (`src/world.js`)
+- `real-fish-physics/assets/*` → `.webp` swimmer sprites (`assets/`)
+
+## Integration gotchas
+
+1. **Bundler sprite 404s (Vite, webpack, esbuild, Next.js):** `createLagoon()` loads `.webp` sprites at runtime via `new URL(file, new URL('../assets/', import.meta.url))`, which bundlers cannot statically trace (Vite also prints a harmless warning about that expression during builds). A wrong sprite path rejects with `EncodingError: The source image cannot be decoded.` Copy `assets/*.webp` into your static public folder (e.g. `public/fish/`) and pass `{ assets: '/fish/' }` (**trailing slash required** — `/fish` resolves to `/eagle-ray.webp`), or pass `resolve: (filename) => urlMap[filename]`.
+2. **Stage must be 16:9:** `createLagoon(stage)` appends two `position: absolute; inset: 0` canvases and expects a **16:9** stage (`position: relative; aspect-ratio: 16/9`). Non-16:9 containers stretch the fish and misalign `showSpines`. To fill a full-screen hero or other aspect ratio, place a 16:9 stage inside an `overflow: hidden` wrapper and cover-crop it.
+3. **React StrictMode, async prop races & load errors:** `createLagoon()` is async and rejects if WebGL2 is unavailable (`This lagoon needs WebGL2.`) or sprites fail to load. In `useEffect`, guard with a `cancelled` flag, call `lagoon.destroy()` if unmounted before resolution, attach `.catch(...)`, and keep latest `activity`/`follow`/`koi` props in a ref to apply on resolve. See `examples/react-lagoon.tsx`.
+4. **Always call `world.interpolate(alpha)` before reading `f.view.*`:** `f.view.ribs` starts all zeros until the first `world.interpolate()` call. Always read blended `f.view.points` and `f.view.ribs` (not raw `f.points`, `f.ribs`, or `f.mesh.verts`) to avoid stutter on 60–240 Hz displays. `f.view.h` is **not** interpolated (and `f.h` is unwrapped continuous radians); derive smoothed forward display heading from `Math.atan2(p[0].y - p[1].y, p[0].x - p[1].x)` where `p = f.view.points`.
+5. **Ray mesh valid vertices & absolute heights:** On `species === 'ray'`, `f.view.ribs` has `9848` floats (`1231` vertices × `[x, y, height, flex, u, v, nx, ny]`), but only the `593` vertices referenced by `f.mesh.index` are valid — ignore unreferenced slots. Both vertex `height` and `f.mesh.at(s).z` are **absolute heights above the seabed** (already include `f.z`; do not add `f.z` twice).
+6. **Species-specific channels:** `f.view.bank` is signed (`+` = right turn) with per-species scaling (not raw roll radians). `f.view.flare` is **blacktip caudal tail-blade load only** (`0` on `leopard`, `undefined` on `ray` and koi). Koi pectoral fins live at `f.view.ribs[188..195]` (`[sweep, pitch, bend, open]` × 2).
+7. **Deterministic `frame(t)`:** `createLagoon()` pauses automatically when hidden or scrolled offscreen. Pass `{ seed: '...' }` and call `lagoon.frame(t)` for deterministic rendering — `frame(t)` only advances **forward** and snaps to the nearest `1/120` s step.
 
 ## When to use this library
 
@@ -33,7 +45,7 @@ Use `real-fish-physics` when building a browser aquarium, koi pond, marine visua
 
 ## Top-down vs. 3D / side-view aquariums
 
-- **Full renderer (`src/engine.js`):** Built for a top-down overhead lagoon view only.
+- **Full renderer (`src/engine.js`):** Built for a top-down overhead lagoon view only, and assumes all six swimmers exist.
 - **Headless physics (`src/world.js`) under your own renderer:** Outputs 33 horizontal 2D spine joints (`f.view.points`), unwrapped heading (`f.h`), signed roll/bank (`f.view.bank`, scaled per species), blacktip caudal load (`f.view.flare`), koi pectoral fin channels (`f.view.ribs[188..195]`), and 3D wing vertex `height` on the eagle ray (`f.view.ribs`, 8 floats per vertex, absolute height above the seabed already including `f.z`, valid only at indices in `f.mesh.index`). No 3D meshes are included, and swimmers sit on fixed depth layers (`f.z`, `112..450`) rather than avoiding each other in 3D, so a 3D side-view tank must provide its own meshes plus vertical depth/pitch steering.
 
 ## Headless physics API (`src/world.js` — no DOM, no WebGL)
@@ -95,7 +107,6 @@ world.tuneKoi({ headFlex: 1.3 }); // returns clamped { headFlex, tailWave, speed
 
 ## Source map (raw files for agents)
 
-- [AGENTS.md](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/AGENTS.md): Integration gotchas, buffer layouts, React StrictMode/bundler notes, and customization map
 - [README.md](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/README.md): Overview, measurements, controls, and scientific references
 - [examples/node-headless.mjs](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/examples/node-headless.mjs): Minimal Node.js 120 Hz headless physics example
 - [examples/canvas2d-headless.html](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/examples/canvas2d-headless.html): Custom HTML5 Canvas 2D renderer driven purely by `src/world.js`
@@ -108,4 +119,5 @@ world.tuneKoi({ headFlex: 1.3 }); // returns clamped { headFlex, tailWave, speed
 - [src/water.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/water.js): Procedural seabed, ray-folded caustics, refraction, wakes, and depth shading
 - [types/world.d.ts](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/types/world.d.ts): TypeScript declarations for headless physics
 - [types/index.d.ts](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/types/index.d.ts): TypeScript declarations for WebGL2 lagoon renderer
+- [AGENTS.md](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/AGENTS.md): Contributor rules, test/build commands, and sync checklist
 - [THIRD_PARTY_NOTICES.md](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/THIRD_PARTY_NOTICES.md): Third-party dataset licenses (Berio et al. 2025 MIT, Di Santo et al. 2021 CC0)
