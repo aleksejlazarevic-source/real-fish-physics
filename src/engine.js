@@ -36,10 +36,11 @@ async function load(url) {
  * @param {(file:string)=>string} [options.resolve]  Turns a sprite's file name into a URL. Overrides assets.
  * @param {string|number|null} [options.seed]  Replays one run exactly. Leave out for a different run every time.
  * @param {'roam'|'calm'|'lively'} [options.activity]
+ * @param {{headFlex?:number, tailWave?:number, speed?:number, curiosity?:number}|null} [options.koi]  How the koi swim.
  * @param {(fps:number)=>void} [options.onRate]  Called about 1.5 times a second.
  */
 export async function createLagoon(stage, options = {}) {
-  const { seed = null, activity = 'roam', onRate } = options;
+  const { seed = null, activity = 'roam', koi = null, onRate } = options;
   const resolve =
     options.resolve ??
     ((file) =>
@@ -56,7 +57,7 @@ export async function createLagoon(stage, options = {}) {
 
   const names = Object.keys(SPRITES);
   const images = await Promise.all(names.map((name) => load(resolve(SPRITES[name]))));
-  const world = createWorld({ seed, activity });
+  const world = createWorld({ seed, activity, koi });
 
   // ---- renderers
   const kit = createGL(gl);
@@ -304,6 +305,10 @@ export async function createLagoon(stage, options = {}) {
     },
     setActivity(name) {
       world.setActivity(name);
+    },
+    /** Changes any of headFlex, tailWave, speed and curiosity. Returns all four; call it with nothing to read them. */
+    tuneKoi(values) {
+      return world.tuneKoi(values);
     },
     setSlowMotion(on) {
       slow = !!on;

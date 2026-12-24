@@ -10,8 +10,8 @@ Reef sharks, a spotted eagle ray and pond koi that swim the way real ones do. Se
 
 | The usual shortcut | What you see | What happens here |
 |---|---|---|
-| A sine wave along the whole body | The front half wags; the fish looks like a flag | **Sharks** play body shapes recorded from a swimming catshark in the lab at nine speeds, blended by current speed. **Koi** have a muscle signal that is born behind the head and grows towards the tail |
-| Turning = rotating the sprite | A cardboard cut-out on a pin | Turns bend the spine. Shark turns are whole-body shapes tracked from free-swimming reef sharks; koi curl from the gills to the tail root and the rear follows the arc the shoulders cut |
+| A sine wave along the whole body | The front half wags; the fish looks like a flag | **Sharks** play body shapes recorded from a swimming catshark in the lab at nine speeds, blended by current speed. **Koi** ride a trout's stroke, measured on a treadmill at three speeds and kept as one smooth curve |
+| Turning = rotating the sprite | A cardboard cut-out on a pin | Turns bend the spine. Shark turns are whole-body shapes tracked from free-swimming reef sharks; a koi's head steers, and its back follows round the same curve to the tail while the stroke rides on top |
 | A ray that is a flat, rotating card | No depth, no weight | The wings are a flexible mesh. A wave runs from the leading edge to the rear margin, raised wings get narrower, catch the light and throw a farther, softer shadow |
 | Figure-eights, ovals, splines | You spot the loop within a minute | No paths at all. Each animal draws its next leg by lot, remembers where it has been, and keeps a way out from every wall |
 | One physics step per frame | Stutter at 144 Hz | Physics runs at a fixed 120 Hz and every frame is blended between two complete poses |
@@ -22,7 +22,7 @@ Reef sharks, a spotted eagle ray and pond koi that swim the way real ones do. Se
 
 **Spotted eagle ray** ([`src/ray.js`](src/ray.js)). A travelling wing wave, a curved body axis in turns, outer wing high and inner wing long, soft fluttering rear margins, a 20-link whip tail with water damping, and a shadow that slides out from under each wing as it lifts.
 
-**Koi** ([`src/koi.js`](src/koi.js)). Burst and coast. The tail blade is not animated: its two lobes are chains of soft vanes that the water pushes round, which is where the ribboning comes from. Pectoral fins spread to brake, tuck to sprint and work one-sided in turns. Sanke darts, Kohaku cruises, Yamabuki pivots.
+**Koi** ([`src/koi.js`](src/koi.js)). They never glide. A lab stroke runs all the time, and speed picks its place on a ladder of three measured swims, which sets beats, wave size and wave speed together. So the fish always covers about half its length a beat and the tail never slips. No springs and no noise: speed, turning and fins all pass through smooth lags, and the back is one continuous curve. The two tail lobes give a little under water load, and the pectoral fins keep time with the tail and work one-sided in turns. The back is lit as a round barrel, and the sun lines bend over it. Sanke darts, Kohaku cruises, Yamabuki pivots.
 
 **The lagoon** ([`src/water.js`](src/water.js)). Projected caustics with real ray folding, refraction, depth tint, wakes, bow waves, and fish that shade the fish below them. The seabed is generated in code.
 
@@ -47,6 +47,15 @@ python3 -m http.server 8000   # any static server will do
 
 Open <http://localhost:8000>. Tap the water to beckon the nearest swimmer. It steers there under its own power, so a koi arrives and the ray, which needs a wide circle, often just glides past. Add `?seed=anything` to the address to replay one run exactly.
 
+**Koi Tune**, in the bar below the water, opens four sliders that act on the koi as they swim. Copy Values gives you the numbers. Put them in the address to start there: `?koi=1.25,1.15,1.05,1.5`, in the order below, or the copied text itself.
+
+| Slider | Name in code | Default | Range | |
+|---|---|---|---|---|
+| Shoulder / head flex | `headFlex` | 1.25 | 0.75 to 1.75 | bend at the shoulders, times the trout's |
+| Tail wave strength | `tailWave` | 1.15 | 0.75 to 1.45 | bend at the tail, times the trout's |
+| Swim speed | `speed` | 1.05 | 0.6 to 1.4 | cruising speed; the beat follows by itself |
+| Curious curves | `curiosity` | 1.5 | 0.5 to 2 | short, winding runs or long ones |
+
 ### Put the lagoon on your page
 
 ```html
@@ -58,6 +67,7 @@ Open <http://localhost:8000>. Tap the water to beckon the nearest swimmer. It st
 
   lagoon.follow('ray');              // or leopard, blacktip, sanke, kohaku, yamabuki; null for the whole lagoon
   lagoon.setActivity('lively');      // calm, roam, lively
+  lagoon.tuneKoi({ speed: 0.9 });    // any of headFlex, tailWave, speed, curiosity
   lagoon.beckon(1200, 675);          // world units: the lagoon is 2400 x 1350
   // also: play, pause, setSlowMotion, showSpines, locate, frame, destroy
 </script>
@@ -91,22 +101,22 @@ The cast is these six; the renderers and the water shader expect all of them.
 src/engine.js   display loop, camera, sprites     src/sharks.js  src/ray.js  src/koi.js   motion + shader per animal
 src/world.js    the simulation, no DOM            src/water.js   seabed, caustics, refraction, shading
 src/course.js   memory and walls                  src/rng.js     per-animal random streams
-src/data/       lab midlines, tracked turns       test/          node --test
+src/data/       lab strokes, tracked turns        test/          node --test
 ```
 
-`npm test` checks walls, jumps, seeding and repeated poses. `npm run build` rewrites `standalone.html`.
+`npm test` checks walls, jumps, seeding, repeated poses, and that the koi never idle, kink or slip. `npm run build` rewrites `standalone.html`.
 
 ## Where the motion comes from
 
 **Data used in the code**
 
 - Shark stroke: Berio F., Morerod C., Di Santo V. (2025). *Speed-dependent locomotor patterns during steady swimming in a demersal shark.* Journal of Fish Biology 107, 394–405. [doi:10.1111/jfb.70043](https://doi.org/10.1111/jfb.70043). Midlines from [fberio/scanicula_steady_swimming](https://github.com/fberio/scanicula_steady_swimming), MIT. The animal in the lab was a small-spotted catshark, so the reef sharks here borrow a relative's stroke.
-- Shark turns, ray wingbeat and koi proportions: measured by us from overhead videos. Only numbers were kept; there is no footage in this repository. The ray and koi clips are linked at the top of their source files.
+- Koi stroke: Di Santo V., Goerig E., et al., with G. V. Lauder (2021). *Convergence of undulatory swimming kinematics across a diversity of fishes.* PNAS 118 (49), e2113206118. [doi:10.1073/pnas.2113206118](https://doi.org/10.1073/pnas.2113206118). Midlines from Dryad, [doi:10.5061/dryad.bg79cnp9x](https://doi.org/10.5061/dryad.bg79cnp9x), CC0. The three trials (clips 220, 227 and 88) are brook trout at 0.81, 1.53 and 1.79 body lengths a second, one tail beat each. There are no koi in that data, so the koi here borrow a trout's stroke, with the bend enlarged by eye: 1.25 times at the shoulders, easing to 1.15 at the tail. Their turns, fins and choice of course are by eye too.
+- Shark turns and ray wingbeat: measured by us from overhead videos. Only numbers were kept; there is no footage in this repository. The ray clips are linked at the top of its source file.
 - Some values were tuned by eye until they moved like the videos. The comments say which. This is animation informed by measurement, not a validated biomechanical model.
 
 **Good reading on how fish do it**
 
-- Di Santo V. et al., with G. V. Lauder (2021). *Convergence of undulatory swimming kinematics across a diversity of fishes.* PNAS 118. [doi:10.1073/pnas.2113206118](https://doi.org/10.1073/pnas.2113206118)
 - Wu G., Yang Y., Zeng L. (2007). *Kinematics, hydrodynamics and energetic advantages of burst-and-coast swimming of koi carps.* J. Exp. Biol. 210, 2181–2191. [doi:10.1242/jeb.001842](https://doi.org/10.1242/jeb.001842)
 - Wu G., Yang Y., Zeng L. (2007). *Routine turning maneuvers of koi carp: effects of turning rate on kinematics and hydrodynamics.* J. Exp. Biol. 210, 4379–4389. [doi:10.1242/jeb.009787](https://doi.org/10.1242/jeb.009787)
 - Rosenberger L. J. (2001). *Pectoral fin locomotion in batoid fishes: undulation versus oscillation.* J. Exp. Biol. 204, 379–394. [doi:10.1242/jeb.204.2.379](https://doi.org/10.1242/jeb.204.2.379)
@@ -114,4 +124,4 @@ src/data/       lab midlines, tracked turns       test/          node --test
 
 ## Licence
 
-[MIT](LICENSE) © 2026 Aleksej Lazarevic. The catshark midlines are MIT © 2024 Fidji Berio; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The animal sprites are AI-generated for this project and shared under the same terms.
+[MIT](LICENSE) © 2026 Aleksej Lazarevic. The catshark midlines are MIT © 2024 Fidji Berio and the trout midlines are CC0; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The animal sprites are AI-generated for this project and shared under the same terms.

@@ -4,7 +4,7 @@ import { createRandom } from './rng.js';
 import { createMemory } from './course.js';
 import { createSharkMotion } from './sharks.js';
 import { createRayMotion } from './ray.js';
-import { createKoiMotion } from './koi.js';
+import { KOI_DEFAULT, createKoiMotion, tuneKoi } from './koi.js';
 
 /** Values of world.mode. */
 export const ACTIVITIES = ['roam', 'calm', 'lively'];
@@ -139,8 +139,9 @@ function spawn({ id, species, name, length: L, speed, arc, berth, pad, z }, scho
  * @param {object} [options]
  * @param {string|number|null} [options.seed]  Replays one run exactly. null (the default) makes every run different.
  * @param {'roam'|'calm'|'lively'} [options.activity]
+ * @param {{headFlex?:number, tailWave?:number, speed?:number, curiosity?:number}|null} [options.koi]  See KOI_DEFAULT in koi.js.
  */
-export function createWorld({ seed = null, activity = 'roam' } = {}) {
+export function createWorld({ seed = null, activity = 'roam', koi = null } = {}) {
   const world = {
     seed,
     clock: 0,
@@ -152,11 +153,18 @@ export function createWorld({ seed = null, activity = 'roam' } = {}) {
     layers: [],
     /** The latest beckoning ripple, { x, y, t }, or null. */
     ripple: null,
+    /** How the koi swim. Read by them at every step; change it with tuneKoi(). */
+    koi: tuneKoi({ ...KOI_DEFAULT }, koi),
 
     setActivity(name) {
       const mode = ACTIVITIES.indexOf(name);
       if (mode < 0) throw new RangeError(`Unknown activity "${name}". Use ${ACTIVITIES.join(', ')}.`);
       world.mode = mode;
+    },
+
+    /** Changes any of headFlex, tailWave, speed and curiosity while they swim. Returns all four as they now are. */
+    tuneKoi(values) {
+      return { ...tuneKoi(world.koi, values) };
     },
 
     /** Advances everything by one fixed step of 1/120 s. */

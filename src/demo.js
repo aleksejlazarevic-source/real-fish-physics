@@ -1,5 +1,6 @@
 // The buttons on the demo page. Everything it does goes through the public API in engine.js.
 import { createLagoon } from './engine.js';
+import { KOI_DEFAULT, KOI_RANGE, koiFromURL } from './koi.js';
 import { X, Y } from './math.js';
 import { seedFromURL } from './rng.js';
 
@@ -12,6 +13,7 @@ const inlined = globalThis.REAL_FISH_SPRITES;
 try {
   const lagoon = await createLagoon(stage, {
     seed: seedFromURL(),
+    koi: koiFromURL(),
     resolve: inlined && ((file) => inlined[file]),
     onRate: (fps) => ($('rate').textContent = fps + ' FPS'),
   });
@@ -50,6 +52,42 @@ try {
     lagoon.playing ? lagoon.pause() : lagoon.play();
     $('play').textContent = lagoon.playing ? 'Ⅱ  Pause' : '▶  Play';
     $('rate').textContent = lagoon.playing ? '– FPS' : 'Paused';
+  };
+  // Koi Tune drawer. It only calls lagoon.tuneKoi(), and nothing is remembered between visits.
+  const dials = Array.from($('koi-tune').querySelectorAll('input'));
+  let told = 0;
+  function tune(values) {
+    const now = lagoon.tuneKoi(values);
+    for (const dial of dials) {
+      dial.value = now[dial.name];
+      dial.parentNode.querySelector('output').textContent = now[dial.name].toFixed(2) + '×';
+    }
+    $('koi-values').textContent = JSON.stringify(now).replaceAll(',', ', ');
+  }
+  for (const dial of dials) {
+    [dial.min, dial.max] = KOI_RANGE[dial.name];
+    dial.oninput = () => tune({ [dial.name]: dial.value });
+  }
+  tune();
+  $('tune').onclick = () => {
+    const open = $('koi-tune').hidden;
+    $('koi-tune').hidden = !open;
+    press($('tune'), open);
+    $('tune').setAttribute('aria-expanded', open);
+  };
+  $('koi-reset').onclick = () => tune(KOI_DEFAULT);
+  $('koi-copy').onclick = async () => {
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText($('koi-values').textContent);
+    } catch {
+      // Plain http has no clipboard API.
+      getSelection().selectAllChildren($('koi-values'));
+      copied = document.execCommand('copy');
+    }
+    $('koi-copy').textContent = copied ? 'Copied' : 'Press Ctrl+C';
+    clearTimeout(told);
+    told = setTimeout(() => ($('koi-copy').textContent = 'Copy Values'), 1600);
   };
   stage.onpointerdown = (event) => {
     if (!event.button) lagoon.beckon(...lagoon.locate(event));

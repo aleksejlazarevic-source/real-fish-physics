@@ -1,324 +1,402 @@
 // Koi (Cyprinus rubrofuscus): Sanke, Kohaku and Yamabuki.
 //
-// Kicks come in short bouts with a breath of glide between (burst and coast). The muscle signal is born behind the head and runs
-// down the back, turns curl the whole spine, and the tail blade is not driven at all: its two lobes are soft vanes that the
-// water pushes round. That is where the ribboning comes from.
+// Built like the sharks: a real laboratory stroke runs all the time and sets the speed. There is no glide, no spring and no
+// noise anywhere, so the back always moves as one smooth curve.
 //
-// Proportions were read from two overhead clips, none of which is included here:
-//  K  https://youtu.be/UeZ4vI4nKTI  bursts, wall turns, up to 0.75 body lengths/s, turning 170 degrees/s
-//  C  https://youtu.be/rxqZgD1saHQ  slow cruise: 0.83 tail beats/s, tail tip sweeps .24 of a body length, shoulders .006,
-//     the tail blade shows between .047 and .142 of a body length to the eye, and rests a third of the time
-// "tracked" = measured from those clips. "by eye" = tuned until it moved like them.
-// Speed, pace and depth of the turns are deliberately livelier than clip C's sleepy cruise.
+//  stroke  Three treadmill swims of brook trout at 0.81, 1.53 and 1.79 body lengths a second (Di Santo, Goerig et al. 2021, PNAS,
+//          CC0; see src/data/trout-midlines.js). There are no koi in that data, so the koi here borrow a trout's stroke.
+//  lock    Speed picks the place on that ladder, and the ladder gives beats, wave size and wave speed together. Between the
+//          slowest and the fastest swim the fish covers .51 to .61 of a body length a beat, so the tail never slips.
+//  turns   The head steers, the back follows round the same curve to the tail, and the stroke goes on riding on top of it.
+//
+// "by eye" = tuned until it looked right: turns, fins, temper and course. The stroke itself is measured.
 import { TAU, X, Y, abs, clamp, cos, dt, hypot, lerp, margin, max, min, pi, sin, smooth, wrap } from './math.js';
 import { touch } from './course.js';
+import { TROUT_MIDLINES } from './data/trout-midlines.js';
 import { optics } from './water.js';
 
-// [beats/s, stroke depth, fewest half strokes, extra, shortest glide s, extra glide s, weave rad, weaves/s, chance of doubling back, leg in body lengths, chance of a dash] (by eye)
+/**
+ * What the Koi Tune sliders change, as multiples.
+ *  headFlex   bend at the shoulders, times the trout's. Higher looks more like a shark
+ *  tailWave   bend at the tail, times the trout's
+ *  speed      cruising speed. Beats follow by themselves
+ *  curiosity  how short and curved the runs are
+ * Bend changes only in size: beats, stride and the speed of the wave stay the lab's.
+ */
+export const KOI_DEFAULT = Object.freeze({ headFlex: 1.25, tailWave: 1.15, speed: 1.05, curiosity: 1.5 });
+export const KOI_RANGE = Object.freeze({
+  headFlex: [0.75, 1.75],
+  tailWave: [0.75, 1.45],
+  speed: [0.6, 1.4],
+  curiosity: [0.5, 2],
+});
+
+/** Copies the values it knows from `values` into `tune`, held to KOI_RANGE and rounded to steps of .05. Ignores the rest. */
+export function tuneKoi(tune, values) {
+  for (const key in KOI_RANGE) {
+    const v = values?.[key];
+    if (v != null && v !== '' && isFinite(v)) tune[key] = +(Math.round(clamp(+v, ...KOI_RANGE[key]) * 20) / 20).toFixed(2);
+  }
+  return tune;
+}
+
+/** Reads `?koi=1.25,1.15,1.05,1.5` or `?koi={"headFlex":1.25,...}` from the page address. Returns null when there is none. */
+export function koiFromURL() {
+  const text = new URLSearchParams(globalThis.location?.search ?? '').get('koi')?.trim();
+  if (!text) return null;
+  try {
+    const v = text[0] === '{' ? JSON.parse(text) : text.split(',');
+    return Array.isArray(v) ? Object.fromEntries(Object.keys(KOI_RANGE).map((key, i) => [key, v[i]])) : v;
+  } catch {
+    return null;
+  }
+}
+
+// ---- the ladder, made ready once. front and rear split each bend between headFlex and tailWave; they add up to the whole.
+const LADDER = TROUT_MIDLINES.map(({ u, hz, com, bend }) => {
+  // The second harmonic says how unlike the left and right strokes were. Each trial is one single beat, so most of that is
+  // chance, and repeated for ever it would be a limp: it is kept at .55 of its size (by eye).
+  const calm = (q) => [q[0], q[1], q[2] * 0.55, q[3] * 0.55];
+  const share = (part) => bend.map((q, i) => calm(q).map((v) => v * part(smooth((i + 0.5) / 32 / 0.85))));
+  const front = share((w) => 1 - w),
+    rear = share((w) => w);
+  // One stiff skull.
+  for (const a of [front, rear])
+    for (let k = 0; k < 4; k++) {
+      const m = (a[0][k] + a[1][k] + a[2][k] + a[3][k]) / 4;
+      for (let i = 0; i < 4; i++) a[i][k] = m;
+      a[4][k] = (a[4][k] + m) / 2;
+    }
+  return { u, hz, com: calm(com), front, rear };
+});
+
+// [slowest, fastest cruise in body lengths/s before the speed slider, dash, chance of a dash, seconds in one mood, weave rad,
+//  weaves/s, chance of doubling back, leg in body lengths, tightest curve 1/body lengths, seconds between changes of mind] (by eye)
 const TEMPER = {
-  sanke: [2.15, 1.04, 5, 3, 0.22, 0.34, 0.3, 0.33, 0.3, 4.2, 0.5], // Sanke, the darter: long quick runs, hard corners
-  kohaku: [2.1, 1.05, 5, 3, 0.2, 0.33, 0.22, 0.22, 0.3, 4.0, 0.35], // Kohaku, the cruiser: smooth purposeful runs and round supple turns
-  yamabuki: [2.05, 1.08, 4, 2, 0.18, 0.32, 0.34, 0.38, 0.62, 2.2, 0.28],
-}; // Yamabuki, the pivoter: short hops, whips round on itself
+  sanke: [0.86, 1.36, 1.5, 0.3, 3.0, 0.31, 0.24, 0.26, 5.2, 1.95, 14], // the darter
+  kohaku: [0.84, 1.28, 1.44, 0.2, 4.0, 0.28, 0.2, 0.22, 5.4, 1.7, 14], // the cruiser
+  yamabuki: [0.84, 1.32, 1.48, 0.25, 3.0, 0.34, 0.25, 0.42, 3.6, 2.05, 9], // the pivoter
+};
+
 /**
  * Gives a swimmer the koi's motion. Adds f.advance(), f.points and f.ribs: 33 spine stations, then 7 + 7 for the two tail
  * lobes, 2 for the pectoral fins (sweep, pitch, bend, open) and 1 for the tail (spread, load, phase, depth).
  */
 export function createKoiMotion(f, world) {
   const L = f.L,
-    [pace, deep, few, extra, rest, more, weave, sway, back_, stretch, dash] = TEMPER[f.species],
-    { exp, floor, tanh, sign } = Math,
-    S = 1 / 32;
+    tune = world.koi,
+    [low, high, quick, dash, mood_, weave, sway, back_, stretch, curl, whims] = TEMPER[f.species],
+    { exp, floor, tanh, sign, sqrt } = Math,
+    S = 1 / 32,
+    ROOT = 26; // the tail blade hinges at joint 26
   const roll = f.roll,
-    late = 1e3 * roll(),
-    whims = { sanke: 12, kohaku: 12, yamabuki: 7 }[f.species]; // whims: seconds between changes of mind
+    late = 1e3 * roll();
   const ribs = new Float32Array(50 * 4),
     joints = Array.from({ length: 33 }, () => ({ x: 0, y: 0 })),
-    angles = new Float64Array(32); // ribs: 33 spine, 7+7 tail lobes, 2 fins, 1 tail
-  const ROOT = 26,
-    TIGHT = { sanke: 0.235, kohaku: 0.235, yamabuki: 0.215 }[f.species],
-    SPIN = 5.9; // tail blade hinges at joint 26; tightest shoulder arc in body lengths; ceiling on spin, rad/s
-  const spin = (v) => {
-    const q = (v + 0.62 * (1 - smooth(v / 1.25))) / TIGHT;
-    return q / (1 + (q / SPIN) ** 4) ** 0.25;
-  }; // full lock turns this fast: a slow fish pivots on its spread fin
-  let x = f.x / L,
+    angles = new Float64Array(32);
+  const soft = (q) => sqrt(q * q + 0.0225) - 0.15; // |q| without the corner at zero
+  /** Three lags in a row: follows a target with no jump in speed or in acceleration. */
+  const lag3 = (q, t) => {
+    const s = [q, q, q];
+    const go = (x, step, t_ = t) => {
+      const k = 1 - exp(-step / t_);
+      s[0] += (x - s[0]) * k;
+      s[1] += (s[0] - s[1]) * k;
+      return (s[2] += (s[1] - s[2]) * k);
+    };
+    go.s = s;
+    return go;
+  };
+
+  // ---- the stroke. u: speed. Fills A with the back's four stroke curves at that speed and returns beats a second.
+  const A = new Float64Array(128),
+    Q = new Float64Array(4);
+  const flexOf = lag3(tune.headFlex, 0.12),
+    waveOf = lag3(tune.tailWave, 0.12); // a moved slider eases in, so the back never jumps
+  function lab(u, draw) {
+    let i = 1;
+    while (i < LADDER.length - 1 && LADDER[i].u < u) i++;
+    const a = LADDER[i - 1],
+      b = LADDER[i],
+      w = clamp((u - a.u) / (b.u - a.u), 0, 1);
+    if (draw) {
+      const p = flexOf.s[2],
+        q = waveOf.s[2];
+      for (let j = 0; j < 32; j++)
+        for (let k = 0; k < 4; k++)
+          A[4 * j + k] = p * lerp(a.front[j][k], b.front[j][k], w) + q * lerp(a.rear[j][k], b.rear[j][k], w);
+      for (let k = 0; k < 4; k++) Q[k] = lerp(a.com[k], b.com[k], w);
+    }
+    // Slower than the slowest trial (by eye): fewer beats and a slightly shorter stride, so the tail never idles.
+    return lerp(a.hz, b.hz, w) * min(1, (u / LADDER[0].u) ** 0.7);
+  }
+
+  // ---- the track: where the head has been, 120 times a second. The back lies along it.
+  const N = 512,
+    tx = new Float64Array(N),
+    ty = new Float64Array(N),
+    th = new Float64Array(N),
+    td = new Float64Array(N);
+  let tick = N,
+    x = f.x / L,
     y = f.y / L,
     h = f.h,
-    v = f.speed / L,
-    course = f.h,
-    want = 0,
-    aim = 0,
-    look = 0,
-    steer = 0,
-    bank = 0;
-  // ---- muscle: strokes come in quick bouts with a breath of glide between. The signal is born behind the head and runs down the back.
-  let phi = TAU * roll(),
-    hz = pace,
-    amp = 0.8,
-    ampV = 0,
-    left = 1 + floor(5 * roll()),
-    until = 0,
-    gliding = false,
-    force = 1,
-    push1 = 0,
-    pulse = 0,
-    curl = 0,
-    curled = 0,
-    drop = 0;
-  const wave = new Float64Array(256),
-    bends = new Float64Array(256);
-  let tick = 0;
-  const recall = (b, s) => {
-    const p = max(0, tick - min(250, s * 120)),
-      i = floor(p);
-    return lerp(b[i & 255], b[(i + 1) & 255], p - i);
-  };
-  // Slope of the back per unit of signal, and how far behind the shoulder each station is, in beats.
-  const FLEX = Float64Array.from({ length: 32 }, (_, i) => {
-      const s = (i + 0.5) * S;
-      return s < 0.25 ? -0.075 * (1 - s / 0.25) ** 0.8 : 0.47 * smooth((s - 0.27) / 0.62) ** 1.2;
-    }),
-    LAG = Float64Array.from({ length: 32 }, (_, i) => {
-      const s = (i + 0.5) * S;
-      return s < 0.25 ? 0.02 : 0.66 * (s - 0.25);
-    });
-  function muscle() {
-    const m = [1, 0.82, 1.16][world.mode],
-      g = [1, 1.6, 0.6][world.mode],
-      hard = abs(aim),
-      half = floor(phi / pi);
-    // A turn is wound up and let go. Winding up, the tail stops beating and joins the curl; let go, its first stroke drives it straight back out.
-    if (hard > 0.6 && !curl) {
-      curl = sign(aim);
-      curled = world.clock;
-      gliding = false;
-    }
-    if (curl && (hard < 0.45 || aim * curl < 0)) {
-      curl = 0;
-      if (world.clock - curled > 0.16) {
-        gliding = false;
-        left = few;
-        force = 1.7;
-        drop = 1;
-      }
-    }
-    const wound = curl && world.clock - curled < 0.34;
-    if (gliding && (world.clock >= until || v < 0.62 * m)) {
-      gliding = false;
-      left = max(2, Math.round(roll.span(few + extra / 2, 6)));
-      force = 0.95 + 0.25 * roll();
-      if (roll() < dash) {
-        force = 1.45;
-        drop = 1;
-      }
-    }
-    const goal = wound ? 0.22 : gliding ? 0.1 : deep * force * [1, 0.84, 1.08][world.mode] * (curl ? 0.72 : 1),
-      w = wound ? 9 : gliding ? 6 : 9.5;
-    ampV += (w * w * (goal - amp) - 2 * w * ampV) * dt;
-    amp += ampV * dt;
-    drop *= 1 - dt * 3;
-    hz += ((gliding ? 0.7 * pace : pace * (1 + 0.12 * hard + 0.22 * drop)) * m - hz) * dt * (gliding ? 4 : 9);
-    let rate = hz;
-    if (wound) {
-      const gap = ((curl > 0 ? 0 : pi) - phi) % TAU,
-        ahead = (gap + TAU) % TAU;
-      rate = ahead > TAU - 0.5 ? 0.15 * hz : hz * max(0.15, min(1.25, ahead * 0.9));
-    } // wait at the start of the outward stroke
-    beatRate += (rate - beatRate) * dt * 22;
-    phi += TAU * beatRate * dt;
-    if (floor(phi / pi) > half && !gliding && !curl) {
-      force += (0.92 + 0.2 * roll() - force) * 0.6;
-      if (--left <= 0) {
-        gliding = true;
-        until = world.clock + clamp(roll.span(rest + more / 2, 3), 0.07, 1.3) * g;
-      }
-    }
-    push1 += (amp * sin(phi) - push1) * (1 - exp(-dt / 0.018));
-    pulse += (push1 - pulse) * (1 - exp(-dt / 0.018));
-    wave[++tick & 255] = pulse;
-    bends[tick & 255] = steer;
+    gone_ = 0; // distance swum
+  for (let i = 0; i < N; i++) {
+    const b = (N - 1 - i) * 0.008;
+    tx[i] = x - b * cos(h);
+    ty[i] = y - b * sin(h);
+    th[i] = h;
+    td[i] = -b;
   }
-  let beatRate = pace;
-  // ---- the rear of the body follows the arc the shoulders cut, remembered by distance travelled
-  const trail = new Float64Array(256).fill(h);
-  let run = 0,
-    mark_ = 0;
-  const past = (d) => {
-    const p = max(0, run - d * 96),
-      i = floor(p);
-    return lerp(trail[i & 255], trail[(i + 1) & 255], p - i);
-  };
-  const lobes = [-1, 1].map(() => new Float64Array(6).fill(h)); // absolute angle of each blade segment
-  const lead = [0, 0].map(() => ({ x: 0, y: 0, ok: false }));
-  let wash = 0,
-    spread = 0.86,
-    thrust = 0;
-  // Turning, the spine curls from right behind the gills to the tail root, all of it, a touch later towards the tail.
-  // CURL: curvature at full lock, per body length. The skull (first 13 %) is the only stiff part.
-  const CURL = Float64Array.from({ length: 32 }, (_, i) => {
-      const s = i * S;
-      return 4.7 * smooth((s - 0.1) / 0.13) * (1 - 0.62 * smooth((s - 0.62) / 0.26));
-    }),
-    LIMIT = 0.155;
-  const soft = (k) => k / (1 + (k / LIMIT) ** 4) ** 0.25,
-    raw = new Float64Array(32),
-    kink = new Float64Array(34); // kink: bend at each joint
-  function back() {
-    for (let i = 0; i < 32; i++) raw[i] = FLEX[i] * recall(wave, LAG[i] / pace);
-    angles[7] = h + raw[7];
-    // Towards the snout the head looks into the turn before the shoulders follow.
-    for (let i = 1; i < 8; i++) kink[i] = soft(-CURL[i] * S * 1.35 * look + raw[i] - raw[i - 1]);
-    for (let i = 8; i < 32; i++) {
-      const s = i * S,
-        own_ = CURL[i] * S * recall(bends, 0.02 + 0.17 * (s - 0.25)),
-        path = past(s - 0.25) - past(s - 0.25 + S); // muscle, and the arc the shoulders cut
-      kink[i] = soft(-(0.72 * own_ + 0.34 * path) + raw[i] - raw[i - 1]);
-    }
-    // Flesh spreads a bend over its neighbours, so the back is always one smooth arc and never an elbow.
-    for (let n = 0; n < 3; n++) {
-      let was = kink[1];
-      for (let i = 2; i < 31; i++) {
-        const k = kink[i];
-        kink[i] = 0.25 * was + 0.5 * k + 0.25 * kink[i + 1];
-        was = k;
-      }
-    }
-    for (let i = 6; i >= 0; i--) angles[i] = angles[i + 1] - kink[i + 1];
-    for (let i = 8; i < 32; i++) angles[i] = angles[i - 1] + kink[i];
-    let px = x,
-      py = y;
-    for (let i = 7; i >= 0; i--) {
-      px += cos(angles[i]) * S;
-      py += sin(angles[i]) * S;
-    }
-    for (let i = 0; i <= ROOT; i++) {
-      joints[i].x = px;
-      joints[i].y = py;
-      px -= cos(angles[i]) * S;
-      py -= sin(angles[i]) * S;
-    }
-  }
-  // ---- the tail blade is not driven at all: each ray is a small vane that swings towards the water passing it, held by the ray before it.
-  // One lobe is a little softer than the other, so the two never move as one piece.
-  function blade() {
-    const base = angles[ROOT - 1] + 0.5 * (angles[ROOT - 1] - angles[ROOT - 2]);
-    let fx = 0;
-    for (let q = 0; q < 2; q++) {
-      const a = lobes[q],
-        w = lead[q];
-      let px = joints[ROOT].x,
-        py = joints[ROOT].y,
-        held = base;
-      for (let j = 0; j < 6; j++) {
-        const id = j === 0 ? joints[ROOT] : null;
-        let ux, uy;
-        if (j === 0) {
-          ux = w.ok ? (px - w.x) / dt : v * cos(h);
-          uy = w.ok ? (py - w.y) / dt : v * sin(h);
-          w.x = px;
-          w.y = py;
-          w.ok = true;
-          w.ux = ux;
-          w.uy = uy;
-        } else {
-          ux = w.ux;
-          uy = w.uy;
-        }
-        const soft = (q ? 1 : 0.8) * (1 + 0.1 * sin((world.clock + late) * 0.71 + q * 2.6)),
-          hold = (38 - 4.4 * j) / soft,
-          flow = (1.5 + 1.05 * j) * soft;
-        const cross = ux * -sin(a[j]) + uy * cos(a[j]); // water pushing the vane round (its own forward end leads)
-        const was = a[j];
-        a[j] += (1 - exp(-dt * hold)) * wrap(held - a[j]) + dt * flow * 2.4 * tanh(cross / 2.4);
-        const give = 0.115 + 0.03 * j;
-        a[j] = held + give * tanh(wrap(a[j] - held) / give); // root rays are stiffest, so the hinge never creases
-        const turn = (a[j] - was) / dt;
-        w.ux = ux + S * turn * sin(a[j]);
-        w.uy = uy - S * turn * cos(a[j]); // velocity of this segment's far end
-        const vn = ((ux + w.ux) / 2) * -sin(a[j]) + ((uy + w.uy) / 2) * cos(a[j]);
-        fx += -vn * abs(vn) * (-sin(a[j]) * cos(h) + cos(a[j]) * sin(h));
-        held = a[j];
-      }
-    }
-    // Tracked C: the blade opens as water loads it and closes edge-on as the stroke reverses.
-    const s = lead[1],
-      side = s.ux * -sin(h) + s.uy * cos(h);
-    wash += (side - wash) * (1 - exp(-dt / 0.05));
-    const open = 0.62 + 0.48 * tanh(abs(wash) * 1.25) + 0.07 * sin((world.clock + late) * 0.83);
-    spread += (open - spread) * (1 - exp(-dt / 0.1));
-    return fx;
-  }
-  // ---- pectoral fins. Sweep: 0 straight out, 1.2 folded along the flank. Pitch: 0 flat fan, 1.2 edge-on.
-  const fins = [-1, 1].map((side) => ({ side, sweep: 0.5, sv: 0, pitch: 0.4, pv: 0, open: 1, p: TAU * roll() }));
-  function pectorals() {
-    const drive = smooth((amp - 0.18) / 0.62) * smooth(v / 0.3),
-      still = 1 - smooth((v - 0.35) / 0.6),
-      flare = gliding ? exp(-max(0, world.clock - glideAt) * 1.6) : 0;
-    for (const q of fins) {
-      const t = q.side * (0.6 * look + 0.4 * steer),
-        into = smooth(t * 1.5),
-        away = smooth(-t * 1.5);
-      q.p += TAU * dt * (0.75 + 0.4 * still + 0.1 * sin((world.clock + late) * 0.37 + q.side) + 0.25 * into);
-      const scull = sin(q.p),
-        k = (0.1 + 0.17 * still + 0.12 * into) * (1 - 0.75 * drive) * (1 - 0.6 * away);
-      let sweep = lerp(0.42 - 0.26 * flare, 1.04, drive) + k * scull,
-        pitch = lerp(0.3, 0.62, drive) + (0.12 + 0.4 * still + 0.25 * into) * (1 - 0.7 * drive) * cos(q.p + 0.5),
-        open = lerp(1.02 + 0.06 * flare, 0.68, drive);
-      sweep = lerp(lerp(sweep, -0.1 + k * scull, into), 1.2, 0.92 * away);
-      pitch = lerp(lerp(pitch, 0.16 + 0.3 * cos(q.p + 0.5), into), 0.55, 0.7 * away);
-      open = lerp(lerp(open, 1.2, into), 0.68, 0.9 * away);
-      q.sv += (190 * (sweep - q.sweep) - 23 * q.sv) * dt;
-      q.sweep += q.sv * dt;
-      q.pv += (190 * (pitch - q.pitch) - 25 * q.pv) * dt;
-      q.pitch += q.pv * dt;
-      q.open += (open - q.open) * dt * 12;
-    }
-  }
-  let glideAt = 0,
-    was = false;
-  // ---- course: curious legs between open spots of the lagoon, drawn by lot. Side is a coin toss, length and patience are chance,
-  // and now and then it simply changes its mind in mid-water.
-  let goal = null,
-    pause = 0.4,
-    met = false,
+  // How far behind the nose each piece of back takes its direction: a stiff skull, a supple middle, and a tail stem a little
+  // straighter than the curve.
+  const lags = Float64Array.from({ length: 32 }, (_, i) => {
+    const s = (i + 0.5) * S;
+    return s < 0.24 ? 0.105 + 0.135 * (s / 0.24) ** 2 * 0.9 : s < 0.7 ? 0.2265 + (s - 0.24) : 0.6865 + (s - 0.7) * 0.8;
+  });
+  const mass = Float64Array.from({ length: 32 }, (_, i) => {
+    const s = (i + 0.5) * S;
+    return sin(pi * min(1, s * 0.92 + 0.09)) ** 2 * (s < 0.72 ? 1 : 0.4);
+  });
+  let whole = 0;
+  for (const m of mass) whole += m;
+  for (let i = 0; i < 32; i++) mass[i] /= whole;
+
+  let v = low + 0.12,
+    omega = 0,
+    bank = 0,
+    phase = roll(),
+    kappa = 0; // curvature of the head's path, 1/body lengths
+  const speedOf = lag3(v, 0.2),
+    kappaOf = lag3(0, 0.062),
+    aimOf = lag3(0, 0.045);
+  let started = false,
     legEnd = 0,
     think = 0,
-    helm = 0,
+    aim = h,
+    tight = false,
+    grip = curl * 0.8,
     whim = world.clock + roll.span(whims, 1);
-  function leg(bold) {
-    const side = f.memory.side(),
-      busy = f.memory.still < pause,
-      far = clamp(roll.span(stretch, 3), 1.5, 8);
-    bold ||= roll() < back_;
-    goal = null;
-    met = false;
-    pause = roll.between(0.2, 0.7);
-    let best = -1e9;
-    for (let k = 0; k < 36 && !(k === 20 && goal); k++) {
-      const b = (k < 20 ? side : -side) * (busy ? 0.4 * roll() : bold ? roll.between(1.2, 2.9) : 0.15 + 0.85 * abs(roll.bell())),
-        d = max(1.5, far * roll.between(0.75, 1.25) * (1 - (k % 20) / 32)) * L;
-      const p = { x: f.x + d * cos(h + b), y: f.y + d * sin(h + b) };
-      if (margin(p.x, p.y) < 190) continue;
-      let near = 9;
-      for (const g of world.swimmers) if (g !== f && TEMPER[g.species]) near = min(near, hypot(p.x - g.x, p.y - g.y) / g.L); // koi drift apart rather than stack up
-      const score = min(near, 2.5) * 0.6 - 1.1 * f.memory.seen(p.x, p.y, h + b) - Math.log(-Math.log(1 - roll() * 0.999999));
-      if (score > best) {
-        best = score;
-        goal = p;
+
+  // ---- mood: easy, busy, or a dash. Never a rest: the slowest mood is still a real, steady stroke.
+  let want = v,
+    until = world.clock + roll.span(mood_),
+    dashing = false;
+  function mood(e) {
+    if (world.clock >= until) {
+      dashing = !dashing && roll() < dash && abs(e) < 0.7;
+      want = dashing ? quick * roll.between(0.95, 1.05) : lerp(low, high, roll());
+      until = world.clock + (dashing ? roll.between(0.9, 1.7) : clamp(roll.span(mood_, 3), 1.2, 8));
+    }
+    const m = [1, 0.93, 1.12][world.mode],
+      turning = smooth((abs(kappa) - 0.5) / 1.4);
+    const g = max(max(want * (1 - 0.13 * turning), 0.83) * m * tune.speed, 0.58);
+    return g < 1.35 ? g : 1.35 + 0.27 * tanh((g - 1.35) / 0.27); // eases off below 1.62, so it stays inside the trials
+  }
+
+  // Looks the track up at a distance behind the nose. k stays where the last answer was, so each search is only a few steps.
+  const at = { x: 0, y: 0, h: 0 };
+  let k = 0;
+  function find(behind) {
+    k = min(tick - 1, k + 24);
+    const d = gone_ - behind;
+    while (td[(k - 1) & (N - 1)] > d && k > tick - N + 2) k--;
+    const j = k & (N - 1),
+      i = (k - 1) & (N - 1),
+      w = clamp((d - td[i]) / (td[j] - td[i]), 0, 1);
+    at.x = lerp(tx[i], tx[j], w);
+    at.y = lerp(ty[i], ty[j], w);
+    at.h = lerp(th[i], th[j], w);
+  }
+
+  function body(step) {
+    if (step) {
+      const e = wrap(aim - h),
+        top = tight ? curl * 1.18 : grip,
+        goal = mood(e);
+      flexOf(tune.headFlex, step);
+      waveOf(tune.tailWave, step);
+      v = speedOf(goal, step, goal > speedOf.s[2] ? 0.17 : 0.26);
+      // Curve asked of the head: more the farther off course, never past what a koi can fold.
+      kappa = kappaOf(aimOf(top * tanh((1.75 * e) / top), step), step);
+      const h0 = h;
+      omega = kappa * v;
+      h += omega * step;
+      const a = (h0 + h) / 2;
+      x += v * step * cos(a);
+      y += v * step * sin(a);
+      gone_ += v * step;
+      const i = tick & (N - 1);
+      tx[i] = x;
+      ty[i] = y;
+      th[i] = h;
+      td[i] = gone_;
+      tick++;
+      phase = (phase + lab(v, false) * step) % 1;
+    }
+    lab(v, true);
+    const c = cos(TAU * phase),
+      s = sin(TAU * phase),
+      c2 = c * c - s * s,
+      s2 = 2 * s * c;
+    let cx = 0,
+      cy = 0,
+      px = 0,
+      py = 0,
+      ox = 0,
+      oy = 0,
+      mid = 0;
+    k = tick - 1;
+    for (let i = 0; i < 32; i++) {
+      find((i + 0.5) * S);
+      cx += mass[i] * at.x;
+      cy += mass[i] * at.y; // where the middle of the body belongs: on the track
+      find(lags[i]);
+      mid += mass[i] * at.h;
+      const t = (angles[i] = at.h - (A[4 * i] * c + A[4 * i + 1] * s + A[4 * i + 2] * c2 + A[4 * i + 3] * s2)),
+        ux = cos(t) * S,
+        uy = sin(t) * S;
+      ox += mass[i] * (px - ux / 2);
+      oy += mass[i] * (py - uy / 2);
+      px -= ux;
+      py -= uy;
+    }
+    const recoil = Q[0] * c + Q[1] * s + Q[2] * c2 + Q[3] * s2; // the lab fish's own small sideways sway
+    px = cx - ox - recoil * sin(mid);
+    py = cy - oy + recoil * cos(mid);
+    for (let i = 0; i <= 32; i++) {
+      joints[i].x = px;
+      joints[i].y = py;
+      if (i < 32) {
+        px -= cos(angles[i]) * S;
+        py -= sin(angles[i]) * S;
       }
     }
-    if (!goal && busy) {
-      const x = clamp(f.x + 2 * L * cos(h), 216, X - 216),
-        y = clamp(f.y + 2 * L * sin(h), 190, Y - 190);
-      if (hypot(x - f.x, y - f.y) > 1.2 * L) goal = { x, y };
-    } // finish one turn before the next
-    while (!goal) {
-      const x = X * roll.between(0.1, 0.9),
-        y = Y * roll.between(0.15, 0.85);
-      if (hypot(x - f.x, y - f.y) > 1.3 * L) goal = { x, y };
+    f.x = cx * L;
+    f.y = cy * L;
+    f.h = h;
+  }
+
+  // ---- pectoral fins. Sweep: 0 straight out, 1.2 folded along the flank. Pitch: 0 flat fan, 1.2 edge-on. (poses by eye)
+  // They keep time with the tail, one side answering the other; the inside one opens to pivot round, the outside one tucks away.
+  let wash = 0,
+    spread = 0.86,
+    lobe = 0,
+    tailX = 0,
+    tailY = 0,
+    tailOn = false;
+  const washOf = lag3(0, 0.02),
+    lobeOf = lag3(0, 0.03),
+    spreadOf = lag3(0.86, 0.05),
+    bankOf = lag3(0, 0.05);
+  const fins = [-1, 1].map((side) => ({
+    side,
+    sweep: 0.45,
+    sv: 0,
+    pitch: 0.4,
+    open: 1,
+    a: lag3(0.45, 0.04),
+    b: lag3(0.4, 0.04),
+    c: lag3(1, 0.05),
+  }));
+  function pectorals() {
+    const busy = smooth((v - 1.12) / 0.45),
+      turn = tanh(1.15 * kappa),
+      ease = 0.5 + 0.5 * sin((world.clock + late) * 0.53);
+    for (const q of fins) {
+      const t = q.side * turn,
+        into = smooth(t * 1.25),
+        away = smooth(-t * 1.25);
+      const p = TAU * phase + (q.side < 0 ? 0 : pi) + 0.6,
+        stroke = (0.25 - 0.08 * busy) * (1 - 0.4 * away);
+      let sweep = lerp(0.4 + 0.1 * ease, 0.82, busy),
+        pitch = lerp(0.34, 0.52, busy),
+        open = lerp(1.03, 0.82, busy);
+      sweep = lerp(lerp(sweep, -0.04, into), 1.08, 0.85 * away) + stroke * sin(p);
+      pitch = lerp(lerp(pitch, 0.24, into), 0.55, 0.7 * away) + 1.1 * stroke * cos(p);
+      open = lerp(lerp(open, 1.16, into), 0.76, 0.85 * away) + 0.18 * stroke * cos(p - 0.4);
+      const was = q.sweep;
+      q.sweep = q.a(sweep, dt);
+      q.sv = (q.sweep - was) / dt;
+      q.pitch = q.b(pitch, dt);
+      q.open = q.c(open, dt);
     }
-    legEnd = world.clock + clamp(roll.span(6.5), 1.2, 18);
+  }
+
+  // ---- course, chosen the way the sharks choose theirs: a turn, then a run of chance length. A few dozen are imagined, those
+  // that end near the walls are dropped, and one is drawn by lot. Which side is a coin toss, unless it has been going round one
+  // way: then the other side is due.
+  let run = 0,
+    settled = false,
+    wheel = 0,
+    course = h,
+    balk = 0;
+  function leg(bold) {
+    const side = abs(wheel) > 2.7 ? -sign(wheel) : f.memory.side();
+    let best = -1e9,
+      pick = null,
+      spare = -1e9,
+      last = null;
+    for (let i = 0; i < 44; i++) {
+      const s = i < 28 ? side : -side,
+        b = s * (bold || roll() < back_ || i % 14 > 10 ? roll.between(1.2, 2.9) : 0.12 + 0.62 * abs(roll.bell())),
+        far = max(1.3, clamp(roll.span(stretch, 3), 1.6, 9) / tune.curiosity),
+        g = curl * roll.between(0.5, 0.9);
+      let px = x,
+        py = y,
+        a = h,
+        bow = kappa,
+        left = b,
+        gone = 0,
+        least = 1e9,
+        seen = 0,
+        near = 9,
+        n = 0;
+      while (gone < far && n < 90) {
+        n++;
+        bow += (g * tanh((1.75 * left) / g) - bow) * 0.45;
+        const da = bow * 0.15;
+        px += 0.15 * cos(a + da / 2);
+        py += 0.15 * sin(a + da / 2);
+        a += da;
+        left -= da;
+        const m = margin(px * L, py * L);
+        if (abs(left) < 0.3) {
+          if (m < 150 && gone > 1.4) break;
+          gone += 0.15;
+        }
+        least = min(least, m);
+        if (n % 6 === 0) {
+          seen += f.memory.seen(px * L, py * L, a);
+          // Koi drift apart rather than stack up.
+          for (const o of world.swimmers)
+            if (o !== f && TEMPER[o.species]) near = min(near, hypot(px * L - o.x, py * L - o.y) / o.L);
+        }
+      }
+      if (least > spare) {
+        spare = least;
+        last = { b, g, far: 0.8 };
+      }
+      if (least < 112) continue;
+      const score =
+        min(near, 2) * 0.45 +
+        min(gone, 5) * 0.22 -
+        (1.2 * seen) / max(1, floor(n / 6)) -
+        Math.log(-Math.log(1 - roll() * 0.999999));
+      if (score > best) {
+        best = score;
+        pick = { b, g, far: gone };
+      }
+      if (i === 27 && pick) break;
+    }
+    const q = pick || last;
+    course = h + q.b;
+    run = q.far * tune.curiosity;
+    grip = q.g;
+    settled = false;
+    balk = world.clock + 0.8;
+    legEnd = world.clock + 16;
   }
   // The weave: swings of chance size and chance length, usually but not always to the other side. Never a sine wave.
   let from = 0,
@@ -335,155 +413,144 @@ export function createKoiMotion(f, world) {
     }
     return lerp(from, to, smooth((world.clock - began) / (ends - began)));
   }
-  function clearance(command) {
-    let px = f.x,
-      py = f.y,
+  // How much water is left around the fish if it swings round by this much. The back follows the head's own track, so only the
+  // head has to be looked after.
+  function clearance(turn) {
+    let px = x,
+      py = y,
       a = h,
-      l = look,
-      s = steer,
+      bow = kappa,
+      q = kappaOf.s[0],
+      left = turn,
       edge = 1e9;
-    const pace_ = max(0.7, v),
-      ds = 0.09 * L,
-      bite = (spin(pace_) * 0.09) / pace_,
-      k = 1 - exp((-9 * 0.09) / pace_),
-      R = TIGHT * 1.25 * L;
-    for (let i = 0; i < 18; i++) {
-      l += ((i < 2 ? aim : command) - l) * k;
-      s += (l - s) * k;
-      a += s * bite;
-      px += ds * cos(a);
-      py += ds * sin(a);
-      edge = min(edge, margin(px, py));
+    const top = curl * 1.18;
+    for (let i = 0; i < 30; i++) {
+      const w = 1 - exp(-0.09 / v / 0.125);
+      q += (top * tanh((1.75 * left) / top) - q) * w;
+      bow += (q - bow) * w;
+      const da = bow * 0.09;
+      px += 0.09 * cos(a + da / 2);
+      py += 0.09 * sin(a + da / 2);
+      a += da;
+      left -= da;
+      edge = min(edge, margin(px * L, py * L) - 76);
     }
-    const dx = R * sin(a),
-      dy = R * cos(a);
-    return min(edge, max(margin(px - dx, py + dy), margin(px + dx, py - dy)) - R);
+    return edge;
   }
   function navigate() {
-    if (f.target) goal = { x: clamp(f.target.x, 165, X - 165), y: clamp(f.target.y, 165, Y - 165), until: 1 };
-    else {
-      const off = goal ? abs(wrap(Math.atan2(goal.y - f.y, goal.x - f.x) - h)) : 0;
-      met ||= off < 0.5;
-      if (world.clock > whim && met && f.memory.still > pause) {
-        leg(true);
-        whim = world.clock + 1.2 + roll.span(whims, 1);
-      } else if (!goal || goal.until || world.clock > legEnd || (met && off > 1.7) || hypot(goal.x - f.x, goal.y - f.y) < 0.8 * L)
-        leg(); // passed it by: no circling back
-    }
+    let wish;
+    wheel += omega * dt - (wheel * dt) / 7;
     f.memory.mark();
-    const far = smooth(hypot(goal.x - f.x, goal.y - f.y) / L / 1.6),
-      swing = f.target ? 0 : weave * far * swinging();
-    // Steer by where the head will be pointing once this command arrives, so a quick turn stops where it should.
-    const wish = clamp(1.75 * (wrap(Math.atan2(goal.y - f.y, goal.x - f.x) + swing - h) - 0.17 * steer * spin(v)), -1, 1);
+    if (f.target) {
+      const gx = clamp(f.target.x, 175, X - 175) - x * L,
+        gy = clamp(f.target.y, 175, Y - 175) - y * L,
+        d = hypot(gx, gy) / L;
+      wish = wrap(Math.atan2(gy, gx) - h);
+      grip = curl;
+      if (d < 1.3 && abs(wish) > 1.1) wish = 0; // too close to turn on: swim past, then come round
+      run = 0;
+      settled = true;
+      course = h;
+    } else {
+      const off = abs(wrap(course - h));
+      if (!settled && off < 0.3) settled = true;
+      if (settled) run -= v * dt * tune.curiosity;
+      if (!started || (settled && run <= 0) || world.clock > legEnd) {
+        started = true;
+        leg(false);
+      } else if (world.clock > whim && settled) {
+        leg(true);
+        whim = world.clock + 1.2 + roll.span(whims / tune.curiosity, 1);
+      }
+      wish = wrap(course + (settled ? weave * tune.curiosity * swinging() : 0) * smooth(run / 1.2) - h);
+    }
+    const held = wrap(aim - h);
+    if (abs(wish) > 2 && wish * held < 0 && abs(held) > 0.5) wish = 3.1 * sign(held); // whichever way it has begun, it goes on
     if (world.clock >= think) {
       think = world.clock + 0.05;
-      let best = -1e9;
-      const room_ = f.pad + 34;
-      for (const a of [wish, wish * 0.5, 0, -0.5, 0.5, -1, 1]) {
-        const value = 5 * min(0, clearance(a) - room_) - 30 * abs(wish - a) - 12 * abs(helm - a);
+      let best = -1e9,
+        free = 0;
+      for (const a of [wish, wish * 0.5, 0, -0.4, 0.4, -0.9, 0.9, -1.5, 1.5, -2.2, 2.2, -2.9, 2.9]) {
+        const c = clearance(a),
+          value = 5 * min(0, c) - 26 * abs(wrap(wish - a)) - 9 * abs(held - a);
         if (value > best) {
           best = value;
-          helm = a;
+          aim = h + a;
+          free = c;
         }
       }
+      tight = free < 18;
+      // The wall is in the way of this run: choose another.
+      if (!f.target && abs(wrap(aim - h - wish)) > 0.35 && world.clock > balk && settled) leg(false);
     }
   }
+
   f.advance = () => {
     navigate();
-    want += (helm - want) * dt * 17;
-    aim += (want - aim) * dt * 20;
-    look += (aim - look) * dt * 16;
-    steer += (look - steer) * dt * 12; // the head looks first, the shoulders follow
-    muscle();
-    if (gliding && !was) glideAt = world.clock;
-    was = gliding;
-    // Tail thrust against drag. Spread fins and a bent body cost speed.
-    const flat = fins.reduce((s, q) => s + max(0, cos(q.sweep)) * cos(q.pitch), 0) / 2,
-      drag = v * (0.12 + v * (0.5 + 0.18 * flat + 0.5 * steer * steer));
-    v = max(0.05, v + dt * (2.6 * tanh(max(-0.1, thrust * THRUST) / 2.6) - drag));
-    const was_ = h,
-      arc = v + 0.3 * abs(steer) * (1 - smooth(v / 1.25));
-    h += dt * steer * spin(v);
-    const d = dt * (arc + 0.02);
-    run += d * 96;
-    while (mark_ < floor(run)) {
-      mark_++;
-      trail[mark_ & 255] = h;
-    }
-    trail[(mark_ + 1) & 255] = h;
-    course += wrap((h + was_) / 2 - course) * (1 - exp((-dt * v) / 0.024 - dt * 2)); // a degree or two of slip, then the flank bites
-    x += dt * v * cos(course);
-    y += dt * v * sin(course);
-    bank += (0.46 * steer - bank) * (1 - exp(-dt / 0.09));
-    f.acc = thrust;
-    back();
-    const push = blade();
-    thrust += (push - thrust) * (1 - exp(-dt / 0.05));
+    body(dt);
     pectorals();
-    f.x = x * L;
-    f.y = y * L;
-    f.h = h;
+    // Water load on the tail blade, from how fast it is really swept sideways.
+    const p = joints[31],
+      w = tailOn ? (-(p.x - tailX) * sin(angles[29]) + (p.y - tailY) * cos(angles[29])) / dt : 0;
+    tailX = p.x;
+    tailY = p.y;
+    tailOn = true;
+    wash = washOf(w, dt);
+    lobe = lobeOf(1.4 * tanh(-wash / 1.4), dt);
+    spread = spreadOf(0.66 + 0.42 * tanh(soft(wash) * 1.25) + 0.06 * sin((world.clock + late) * 0.83), dt);
+    bank = bankOf(0.4 * tanh(omega / 2) + 0.07 * tanh(wash), dt);
     f.speed = v * L;
-    f.phase = phi;
-    f.turn = abs(steer) > 0.5 ? 'C' : '';
-    f.stage = curl ? 'curl' : gliding ? 'glide' : 'kick';
-    f.effort = amp;
-    f.steer = steer;
+    f.hz = lab(v, false); // tail beats a second
+    f.phase = phase * TAU;
+    f.turn = abs(omega) > 1.2 ? 'C' : '';
+    f.effort = 1.4 * tanh(soft(wash) / 1.2);
+    f.steer = tanh(omega / 2);
     f.fins = fins;
     gather();
   };
+
   function gather() {
-    for (let i = 0; i <= ROOT; i++) {
-      const a = 0.5 * (angles[max(0, i - 1)] + angles[min(i, ROOT - 1)]),
-        k = i * 4,
+    for (let i = 0; i <= 32; i++) {
+      const a = 0.5 * (angles[max(0, i - 1)] + angles[min(i, 31)]),
+        o = i * 4,
         p = joints[i];
-      ribs[k] = p.x *= L;
-      ribs[k + 1] = p.y *= L;
-      ribs[k + 2] = -cos(a);
-      ribs[k + 3] = -sin(a);
+      ribs[o] = p.x *= L;
+      ribs[o + 1] = p.y *= L;
+      ribs[o + 2] = -cos(a);
+      ribs[o + 3] = -sin(a);
     }
+    // The blade's two lobes ride the lab stroke; the water pushes the softer one a little farther than the other.
     const hinge = ROOT * 4;
     for (let q = 0; q < 2; q++) {
-      const a = lobes[q],
-        o = (33 + 7 * q) * 4;
+      const first = (33 + 7 * q) * 4;
       let px = ribs[hinge],
-        py = ribs[hinge + 1];
+        py = ribs[hinge + 1],
+        last = angles[ROOT - 1];
       for (let j = 0; j <= 6; j++) {
-        const t = j === 0 ? 0.5 * (angles[ROOT - 1] + a[0]) : j < 6 ? 0.5 * (a[j - 1] + a[j]) : a[5],
-          k = o + j * 4;
-        ribs[k] = px;
-        ribs[k + 1] = py;
-        ribs[k + 2] = -cos(t);
-        ribs[k + 3] = -sin(t);
-        if (j < 6) {
-          px -= cos(a[j]) * L * S;
-          py -= sin(a[j]) * L * S;
-        }
+        const a = j < 6 ? angles[ROOT + j] + (q ? 1 : -0.8) * lobe * (0.012 + 0.022 * j) : last,
+          t = j < 6 ? 0.5 * (last + a) : a,
+          o = first + j * 4;
+        ribs[o] = px;
+        ribs[o + 1] = py;
+        ribs[o + 2] = -cos(t);
+        ribs[o + 3] = -sin(t);
+        px -= cos(a) * L * S;
+        py -= sin(a) * L * S;
+        last = a;
       }
-    }
-    for (let j = 0; j <= 6; j++) {
-      const l = (33 + j) * 4,
-        r = (40 + j) * 4,
-        k = (ROOT + j) * 4,
-        p = joints[ROOT + j],
-        n = hypot(ribs[l + 2] + ribs[r + 2], ribs[l + 3] + ribs[r + 3]) || 1;
-      p.x = ribs[k] = (ribs[l] + ribs[r]) / 2;
-      p.y = ribs[k + 1] = (ribs[l + 1] + ribs[r + 1]) / 2;
-      ribs[k + 2] = (ribs[l + 2] + ribs[r + 2]) / n;
-      ribs[k + 3] = (ribs[l + 3] + ribs[r + 3]) / n;
     }
     for (let q = 0; q < 2; q++) {
       const s = fins[q],
-        k = (47 + q) * 4;
-      ribs[k] = s.sweep;
-      ribs[k + 1] = s.pitch;
-      ribs[k + 2] = 0.5 * Math.tanh(-s.sv * 0.13);
-      ribs[k + 3] = s.open;
+        o = (47 + q) * 4;
+      ribs[o] = s.sweep;
+      ribs[o + 1] = s.pitch;
+      ribs[o + 2] = 0.5 * tanh(-s.sv * 0.13);
+      ribs[o + 3] = s.open;
     }
     ribs[196] = spread;
-    ribs[197] = clamp(wash, -1.5, 1.5);
-    ribs[198] = phi % (TAU * 1e4);
-    ribs[199] = amp;
+    ribs[197] = 1.5 * tanh(wash / 1.5);
+    ribs[198] = (ribs[198] + TAU * dt * (1.2 + 1.1 * soft(wash))) % (TAU * 1e3);
+    ribs[199] = 0.2 + 0.9 * tanh(soft(wash) * 0.8);
     f.bank = bank;
     for (let j = 0; j < 9; j++) {
       const p = joints[j * 4],
@@ -491,15 +558,10 @@ export function createKoiMotion(f, world) {
       touch(f, j, p.x, p.y, w * L + 4);
     }
   }
-  const THRUST = 0.8;
   f.points = joints;
   f.ribs = ribs;
   f.speed = v * L;
-  for (let i = 0; i < 220; i++) {
-    muscle();
-  }
-  back();
-  blade();
+  body(0);
   gather();
 }
 /** Draws any of the three koi: body with a two-lobe tail, and a separate flexible fan for each pectoral fin. */
@@ -516,6 +578,7 @@ export function createKoiRenderer({ gl, program: makeProg, textures: texMap }) {
       uniform float lengthPx,bank,shadow,side;
       varying vec2 st,world;
       varying float shine;
+      varying vec4 hull;varying vec2 flesh;       // across the back -1..1, roll, sideways direction; bend here, how much this is body
       void main(){
         st=uv;
         float v=(uv.y*1800.-62.)/1716.,s=v*32.;
@@ -559,7 +622,8 @@ export function createKoiRenderer({ gl, program: makeProg, textures: texMap }) {
         float depth=.071+radius*.29+.006*bank+.25*mix(x*sin(roll),x*sin(pitch),fin);
         vec3 normal=normalize(vec3(n*(r*.69+roll),.58+.42*arch));
         float sun=dot(normal,vec3(-.44,-.52,.73));
-        shine=mix(.22*(sun-.58)+.035*r*load-.07*r*r,.075-.14*side*bank-.11*pitch,fin)+gleam;
+        hull=vec4(x/radius,roll,n);flesh=vec2(load,(1.-fin)*(1.-smoothstep(.80,.87,v)));
+        shine=mix(mix(.22*(sun-.58)-.07*r*r,0.,flesh.y),.075-.14*side*bank-.11*pitch,fin)+gleam;
         height=elevation+(depth-.071)*lengthPx;
         vec2 onSand=vec2(.115,.19)*height;
         world=p+onSand+.008*lengthPx*r*n;
@@ -569,6 +633,7 @@ export function createKoiRenderer({ gl, program: makeProg, textures: texMap }) {
       `precision highp float;
       varying vec2 st,world;
       varying float shine;
+      varying vec4 hull;varying vec2 flesh;
       uniform vec2 res;
       uniform sampler2D skin;
       uniform float shadow,side;
@@ -590,12 +655,21 @@ export function createKoiRenderer({ gl, program: makeProg, textures: texMap }) {
         
         col.rgb/=max(.004,col.a);
         vec2 uv=world/res;
-        float ca=texture2D(uCaustics,uv,1.14).r;
+        vec2 cs=vec2(800.,450.),cp=uv*cs-.5,cf=fract(cp);cp-=cf;
+        vec2 w0=(1.-cf)*(1.-cf)*(1.-cf)/6.,w1=(4.-6.*cf*cf+3.*cf*cf*cf)/6.,w3=cf*cf*cf/6.,w2=1.-w0-w1-w3,g0=w0+w1,g1=w2+w3,h0=(cp-.5+w1/g0)/cs,h1=(cp+1.5+w3/g1)/cs;
+        float fine=g0.y*(g0.x*texture2D(uCaustics,h0,-9.).r+g1.x*texture2D(uCaustics,vec2(h1.x,h0.y),-9.).r)+g1.y*(g0.x*texture2D(uCaustics,vec2(h0.x,h1.y),-9.).r+g1.x*texture2D(uCaustics,h1,-9.).r);
+        float ca=mix(texture2D(uCaustics,uv,1.14).r,fine,.85*flesh.y);
         col.rgb=mix(col.rgb,vec3(.15,.64,.61),1.-exp(-.00042*max(0.,512.-height)));
         float dim=shaded(uv,height);ca=mix(ca,.14,.85*dim);
-        col.rgb*=(1.+shine*(1.-.6*dim)+.34*(ca-.15))*(1.-.36*dim);
+        // The back is a barrel, not a card: the flank towards the sun is lit, the far one falls away, and both change as the fish rolls and curls.
+        float across=clamp(hull.x,-.97,.97),dome=sqrt(1.-across*across);
+        vec3 nrm=normalize(vec3(hull.zw*(across*.86+hull.y*1.25),dome*.92+.16));
+        float lit=dot(nrm,vec3(-.441,-.521,.731)),wet=pow(max(0.,dot(nrm,vec3(-.237,-.280,.930))),30.);
+        float form=flesh.y*(.46*(lit-.70)-.15*across*across*across*across+.10*across*flesh.x);
+        float net=flesh.y*clamp(.45+.8*lit,0.,1.2)*(1.-.8*dim);          // sun lines slide over the back, strongest where it faces the sun
+        col.rgb*=(1.+shine*(1.-.6*dim)+form*(1.-.45*dim)+(.34+.78*net)*(ca-.15))*(1.-.36*dim);
         // Pale skin keeps its scale detail under a bright caustic.
-        col.rgb+=vec3(.78,.97,1.)*((ca-.128)*.345+max(shine,0.)*.29)*(1.-.5*dot(col.rgb,vec3(.3,.59,.11)));
+        col.rgb+=vec3(.78,.97,1.)*((ca-.128)*(.345+.22*net)+max(shine,0.)*.29+flesh.y*wet*(1.-.8*dim)*(.035+.30*max(0.,ca-.08)))*(1.-.5*dot(col.rgb,vec3(.3,.59,.11)));
         col.a=min(1.,col.a*(1.+.24*abs(side)+.21*smoothstep(.82,.99,st.y)));
         gl_FragColor=col;
       }`,

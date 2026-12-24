@@ -8,7 +8,7 @@
 <link rel="icon" href="data:,">
 <style>
 * { box-sizing: border-box }
-body { margin: 0; min-height: 100vh; background: #092126; font: 500 13px/1.35 Inter, system-ui, sans-serif }
+body { position: relative; margin: 0; min-height: 100vh; background: #092126; font: 500 13px/1.35 Inter, system-ui, sans-serif }
 #stage { position: relative; aspect-ratio: 16/9; max-height: calc(100vh - 54px); margin: auto; overflow: hidden; background: #178b89; cursor: crosshair; touch-action: manipulation }
 #stage p { margin: 0; padding: 2rem; color: #fff }
 nav, [role=group] { display: flex; flex-wrap: wrap; align-items: center; justify-content: center }
@@ -23,6 +23,17 @@ button:active { transform: translateY(1px) }
 button:focus-visible { outline: 2px solid #fff }
 #rate { min-width: 64px; padding: 6px 9px; border-radius: 20px; background: #113137; color: #abd5ce; font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap }
 a { color: #8ee9d4 }
+#koi-tune { position: absolute; top: 12px; right: 12px; width: 292px; padding: 14px 16px 12px; border: 1px solid rgba(190,240,230,.2); border-radius: 14px; background: rgba(6,33,39,.84); color: #e3f5f1; backdrop-filter: blur(8px) }
+#koi-tune[hidden] { display: none }
+#koi-tune label { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; margin-bottom: 11px }
+#koi-tune b, #koi-tune output { font-weight: 600 }
+#koi-tune output { color: #8ee9d4; font-variant-numeric: tabular-nums; text-align: right }
+#koi-tune input { grid-column: 1/3; width: 100%; height: 22px; margin: 0; accent-color: #8ee9d4; cursor: pointer }
+#koi-tune small { color: #a9cfc8; font-size: 11px }
+#koi-tune small + small { text-align: right }
+#koi-values { display: block; margin-bottom: 9px; padding: 7px 9px; border-radius: 7px; background: #03181c; color: #c9e8e2; font: 11px/1.4 ui-monospace, monospace; user-select: all }
+#koi-tune div { display: grid; grid-template-columns: 1fr 1.6fr; gap: 7px }
+@media (max-width: 840px) { #koi-tune { position: static; width: auto; border-width: 1px 0 0; border-radius: 0; background: #092126 } }
 @media (max-width: 750px) { nav { gap: 5px } button { padding: 7px 6px; font-size: 11.5px } }
 </style>
 </head>
@@ -32,11 +43,20 @@ a { color: #8ee9d4 }
 <div role="group" id="modes" aria-label="Activity"><button data-activity="calm" aria-pressed="false">Calm</button><button data-activity="roam" aria-pressed="true">Free Roam</button><button data-activity="lively" aria-pressed="false">Lively</button></div>
 <button id="close" aria-pressed="false">Ray Close-Up</button>
 <button id="koi" aria-pressed="false" title="Press again for the next koi">Koi Close-Up</button>
+<button id="tune" aria-pressed="false" aria-expanded="false" aria-controls="koi-tune">Koi Tune</button>
 <button id="beckon">◎ &nbsp;Beckon Ripple</button>
 <div role="group" aria-label="Playback"><button id="slow" aria-pressed="false">0.35× Slow-Mo</button><button id="play">Ⅱ &nbsp;Pause</button><button id="spine" aria-pressed="false">Show Spines</button></div>
 <output id="rate" aria-live="off">– FPS</output>
 <a href="https://github.com/aleksejlazarevic-source/real-fish-physics">Source</a>
 </nav>
+<section id="koi-tune" aria-label="Koi Tune" hidden>
+<label><b>Shoulder / head flex</b><output></output><input type="range" name="headFlex" step="0.05" aria-label="Shoulder / head flex"><small>Koi</small><small>Shark-like</small></label>
+<label><b>Tail wave strength</b><output></output><input type="range" name="tailWave" step="0.05" aria-label="Tail wave strength"><small>Soft</small><small>Strong</small></label>
+<label><b>Swim speed</b><output></output><input type="range" name="speed" step="0.05" aria-label="Swim speed"><small>Calm</small><small>Lively</small></label>
+<label><b>Curious curves</b><output></output><input type="range" name="curiosity" step="0.05" aria-label="Curious curves"><small>Long runs</small><small>Short curves</small></label>
+<code id="koi-values"></code>
+<div><button id="koi-reset">Reset</button><button id="koi-copy">Copy Values</button></div>
+</section>
 <script type="module" src="src/demo.js"></script>
 </body>
 </html>
