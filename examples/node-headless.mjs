@@ -34,7 +34,7 @@ for (const f of world.swimmers) {
     extra = `  axisMidZ=${mid.z.toFixed(1)}  wingTipZ=${wingTipZ.toFixed(1)}`;
   } else if (f.species === 'blacktip') {
     extra = `  caudalFlare=${f.view.flare.toFixed(3)}`;
-  } else if (f.hz !== undefined) {
+  } else if (f.species !== 'leopard') {
     // Koi pectoral fins live at view.ribs[188..195]: [sweep, pitch, bend, open] x 2.
     extra = `  hz=${f.hz.toFixed(2)}  pecOpen=${f.view.ribs[191].toFixed(2)}`;
   }

@@ -15,6 +15,6 @@ npm run build   # Rebuilds standalone.html from index.html + src/ + assets/
 
 - **Zero runtime dependencies:** Do not add npm runtime dependencies. (`npm run build` uses `esbuild` via `npx` at build time only.)
 - **Do not hand-edit `standalone.html`:** Edit `index.html`, `src/`, or `assets/` and run `npm run build`. Keep `standalone.html linguist-generated` in `.gitattributes` so GitHub classifies the repo as JavaScript.
-- **Keep `KOI_DEFAULT` in sync:** If you change `KOI_DEFAULT` in `src/koi.js`, update `README.md`, `llms.txt`, `types/world.d.ts`, and `test/koi.test.mjs`, then run `npm test` (the contract suite enforces doc/type parity).
+- **Keep tune defaults in sync:** If you change `KOI_DEFAULT` (`src/koi.js`) or `SHARK_DEFAULT` (`src/sharks.js`), update `README.md`, `llms.txt`, `types/world.d.ts`, and their tests, then run `npm test` (the contract suite enforces doc/type parity).
 - **Fixed 6-swimmer cast in renderer:** `src/engine.js` and `src/water.js` expect all six entries in `CAST` (`src/world.js`).
 - **Package exports:** `package.json` intentionally exports only `.`, `./world`, and `./assets/*`; update `types/` and `test/aeo.test.mjs` if public exports change.

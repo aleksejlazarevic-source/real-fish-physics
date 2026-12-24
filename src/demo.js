@@ -1,6 +1,7 @@
 // The buttons on the demo page. Everything it does goes through the public API in engine.js.
 import { createLagoon } from './engine.js';
 import { KOI_DEFAULT, KOI_RANGE, koiFromURL } from './koi.js';
+import { SHARK_DEFAULT, SHARK_RANGE, sharksFromURL } from './sharks.js';
 import { X, Y } from './math.js';
 import { seedFromURL } from './rng.js';
 
@@ -14,6 +15,7 @@ try {
   const lagoon = await createLagoon(stage, {
     seed: seedFromURL(),
     koi: koiFromURL(),
+    sharkTune: sharksFromURL(),
     resolve: inlined && ((file) => inlined[file]),
     onRate: (fps) => ($('rate').textContent = fps + ' FPS'),
   });
@@ -53,42 +55,55 @@ try {
     $('play').textContent = lagoon.playing ? 'Ⅱ  Pause' : '▶  Play';
     $('rate').textContent = lagoon.playing ? '– FPS' : 'Paused';
   };
-  // Koi Tune drawer. It only calls lagoon.tuneKoi(), and nothing is remembered between visits.
-  const dials = Array.from($('koi-tune').querySelectorAll('input'));
-  let told = 0;
-  function tune(values) {
-    const now = lagoon.tuneKoi(values);
+  // The two tune drawers. Each only calls lagoon.tuneKoi() or tuneSharks(); nothing is remembered between visits. One is open at a time.
+  const drawers = [];
+  function drawer(name, apply, range, first) {
+    const box = $(name + '-tune'),
+      button = $('tune-' + name),
+      code = $(name + '-values'),
+      copy = $(name + '-copy'),
+      dials = box.querySelectorAll('input');
+    let told = 0;
+    function tune(values) {
+      const now = apply(values);
+      for (const dial of dials) {
+        dial.value = now[dial.name];
+        dial.parentNode.querySelector('output').textContent = now[dial.name].toFixed(2) + '×';
+      }
+      code.textContent = JSON.stringify(now).replaceAll(',', ', ');
+    }
     for (const dial of dials) {
-      dial.value = now[dial.name];
-      dial.parentNode.querySelector('output').textContent = now[dial.name].toFixed(2) + '×';
+      [dial.min, dial.max] = range[dial.name];
+      dial.oninput = () => tune({ [dial.name]: dial.value });
     }
-    $('koi-values').textContent = JSON.stringify(now).replaceAll(',', ', ');
+    tune();
+    const show = (open) => {
+      box.hidden = !open;
+      press(button, open);
+      button.setAttribute('aria-expanded', open);
+    };
+    drawers.push(show);
+    button.onclick = () => {
+      const open = box.hidden;
+      for (const other of drawers) other(other === show && open);
+    };
+    $(name + '-reset').onclick = () => tune(first);
+    copy.onclick = async () => {
+      let copied = true;
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+      } catch {
+        // Plain http has no clipboard API.
+        getSelection().selectAllChildren(code);
+        copied = document.execCommand('copy');
+      }
+      copy.textContent = copied ? 'Copied' : 'Press Ctrl+C';
+      clearTimeout(told);
+      told = setTimeout(() => (copy.textContent = 'Copy Values'), 1600);
+    };
   }
-  for (const dial of dials) {
-    [dial.min, dial.max] = KOI_RANGE[dial.name];
-    dial.oninput = () => tune({ [dial.name]: dial.value });
-  }
-  tune();
-  $('tune').onclick = () => {
-    const open = $('koi-tune').hidden;
-    $('koi-tune').hidden = !open;
-    press($('tune'), open);
-    $('tune').setAttribute('aria-expanded', open);
-  };
-  $('koi-reset').onclick = () => tune(KOI_DEFAULT);
-  $('koi-copy').onclick = async () => {
-    let copied = true;
-    try {
-      await navigator.clipboard.writeText($('koi-values').textContent);
-    } catch {
-      // Plain http has no clipboard API.
-      getSelection().selectAllChildren($('koi-values'));
-      copied = document.execCommand('copy');
-    }
-    $('koi-copy').textContent = copied ? 'Copied' : 'Press Ctrl+C';
-    clearTimeout(told);
-    told = setTimeout(() => ($('koi-copy').textContent = 'Copy Values'), 1600);
-  };
+  drawer('koi', lagoon.tuneKoi, KOI_RANGE, KOI_DEFAULT);
+  drawer('shark', lagoon.tuneSharks, SHARK_RANGE, SHARK_DEFAULT);
   stage.onpointerdown = (event) => {
     if (!event.button) lagoon.beckon(...lagoon.locate(event));
   };

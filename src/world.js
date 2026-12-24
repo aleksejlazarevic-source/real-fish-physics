@@ -2,7 +2,8 @@
 import { TAU, X, Y, cos, dt, hypot, clamp, lerp, margin, max, pi, sin, wrap } from './math.js';
 import { createRandom } from './rng.js';
 import { createMemory } from './course.js';
-import { createSharkMotion } from './sharks.js';
+import { createMood, openingMoods } from './mood.js';
+import { SHARK_DEFAULT, createSharkMotion, tuneSharks } from './sharks.js';
 import { createRayMotion } from './ray.js';
 import { KOI_DEFAULT, createKoiMotion, tuneKoi } from './koi.js';
 
@@ -89,7 +90,7 @@ const CAST = [
 // Scalars that are blended between two physics steps for display, besides the joints.
 const CHANNELS = ['x', 'y', 'bank', 'effort', 'flare'];
 
-function spawn({ id, species, name, length: L, speed, arc, berth, pad, z }, school, world) {
+function spawn({ id, species, name, length: L, speed, arc, berth, pad, z }, school, world, opening) {
   const roll = createRandom('swimmer ' + id, world.seed);
   let x,
     y,
@@ -132,6 +133,7 @@ function spawn({ id, species, name, length: L, speed, arc, berth, pad, z }, scho
     points: [],
   };
   f.memory = createMemory(f, world);
+  f.mood = createMood(f, world, opening[species]);
   return f;
 }
 
@@ -140,8 +142,9 @@ function spawn({ id, species, name, length: L, speed, arc, berth, pad, z }, scho
  * @param {string|number|null} [options.seed]  Replays one run exactly. null (the default) makes every run different.
  * @param {'roam'|'calm'|'lively'} [options.activity]
  * @param {{headFlex?:number, tailWave?:number, speed?:number, curiosity?:number}|null} [options.koi]  See KOI_DEFAULT in koi.js.
+ * @param {{power?:number, wave?:number, glide?:number}|null} [options.sharkTune]  See SHARK_DEFAULT in sharks.js.
  */
-export function createWorld({ seed = null, activity = 'roam', koi = null } = {}) {
+export function createWorld({ seed = null, activity = 'roam', koi = null, sharkTune = null } = {}) {
   const world = {
     seed,
     clock: 0,
@@ -155,6 +158,21 @@ export function createWorld({ seed = null, activity = 'roam', koi = null } = {})
     ripple: null,
     /** How the koi swim. Read by them at every step; change it with tuneKoi(). */
     koi: tuneKoi({ ...KOI_DEFAULT }, koi),
+    /** How both sharks surge and glide. Read by them at every step; change it with tuneSharks(). */
+    sharkTune: tuneSharks({ ...SHARK_DEFAULT }, sharkTune),
+
+    /** What each swimmer is up to, for a debug panel or a test. v: body lengths a second. hz: tail or wing beats a second. */
+    get moods() {
+      return world.swimmers.map((f) => ({
+        species: f.species,
+        mood: f.mood.name,
+        energy: f.mood.energy,
+        goal: f.mood.goal,
+        shifting: f.mood.shifting,
+        v: f.speed / f.L,
+        hz: f.hz,
+      }));
+    },
 
     setActivity(name) {
       const mode = ACTIVITIES.indexOf(name);
@@ -167,6 +185,11 @@ export function createWorld({ seed = null, activity = 'roam', koi = null } = {})
       return { ...tuneKoi(world.koi, values) };
     },
 
+    /** Changes any of power, wave and glide while they swim. Returns all three as they now are. */
+    tuneSharks(values) {
+      return { ...tuneSharks(world.sharkTune, values) };
+    },
+
     /** Advances everything by one fixed step of 1/120 s. */
     step() {
       world.clock = ++world.steps * dt;
@@ -176,6 +199,7 @@ export function createWorld({ seed = null, activity = 'roam', koi = null } = {})
         for (let i = 0; i < f.points.length; i++) Object.assign(f.priorPoints[i], f.points[i]);
         const t = f.target;
         if (t && (world.clock > t.until || hypot(f.x - t.x, f.y - t.y) < 0.38 * f.L)) f.target = null;
+        f.mood.step();
         f.advance();
         f.mesh?.wings();
       }
@@ -234,8 +258,9 @@ export function createWorld({ seed = null, activity = 'roam', koi = null } = {})
   };
   world.setActivity(activity);
 
-  const school = [];
-  for (const animal of CAST) school.push(spawn(animal, school, world));
+  const school = [],
+    opening = openingMoods(seed);
+  for (const animal of CAST) school.push(spawn(animal, school, world, opening));
   world.swimmers = school.sort((a, b) => a.id - b.id);
   world.layers = school.slice().sort((a, b) => a.z - b.z);
   for (const f of world.swimmers) CAST.find((c) => c.id === f.id).motion(f, world);

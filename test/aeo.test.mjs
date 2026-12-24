@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createWorld } from '../src/world.js';
 import { KOI_DEFAULT } from '../src/koi.js';
+import { SHARK_DEFAULT } from '../src/sharks.js';
 import { wrap } from '../src/math.js';
 
 const root = new URL('../', import.meta.url);
@@ -62,6 +63,8 @@ test('llms.txt, AGENTS.md, and sitemap.xml are present, concise, and headless sn
   assert.match(llms, /createWorld/);
   assert.match(llms, /createLagoon/);
   assert.match(llms, /tuneKoi/);
+  assert.match(llms, /tuneSharks/);
+  assert.match(llms, /world\.moods/);
 
   // Extract the headless JS code block from llms.txt and run its body against createWorld.
   const jsBlock = llms.match(/## Headless physics API[\s\S]*?```js\n([\s\S]*?)```/);
@@ -82,7 +85,7 @@ test('llms.txt, AGENTS.md, and sitemap.xml are present, concise, and headless sn
   assert.doesNotMatch(sitemap, /standalone\.html/);
 });
 
-test('examples exist, node-headless runs cleanly, and KOI_DEFAULT stays synced across README, llms.txt, and types', () => {
+test('examples exist, node-headless runs cleanly, and both tune defaults stay synced across README, llms.txt, and types', () => {
   for (const ex of ['examples/node-headless.mjs', 'examples/canvas2d-headless.html', 'examples/react-lagoon.tsx']) {
     assert.ok(existsSync(new URL(ex, root)), `missing ${ex}`);
   }
@@ -98,9 +101,12 @@ test('examples exist, node-headless runs cleanly, and KOI_DEFAULT stays synced a
   const worldDts = read('types/world.d.ts');
   const readme = read('README.md');
   const llms = read('llms.txt');
-  const csv = [KOI_DEFAULT.headFlex, KOI_DEFAULT.tailWave, KOI_DEFAULT.speed, KOI_DEFAULT.curiosity].join(',');
-  assert.ok(readme.includes(`?koi=${csv}`), `README.md missing ?koi=${csv}`);
-  for (const [k, v] of Object.entries(KOI_DEFAULT)) {
+  for (const [name, tune] of [['koi', KOI_DEFAULT], ['shark', SHARK_DEFAULT]]) {
+    const link = `?${name}=${Object.values(tune).join(',')}`;
+    assert.ok(readme.includes(link), `README.md missing ${link}`);
+    assert.ok(llms.includes(link), `llms.txt missing ${link}`);
+  }
+  for (const [k, v] of Object.entries({ ...KOI_DEFAULT, ...SHARK_DEFAULT })) {
     const val = String(v).replace('.', '\\.');
     assert.match(worldDts, new RegExp(`default ${val}[\\s\\S]{0,80}${k}:`), `types/world.d.ts default for ${k}`);
     assert.match(readme, new RegExp(`\`${k}\`\\s*\\|\\s*${val}\\s*\\|`), `README.md table default for ${k}`);
@@ -144,6 +150,12 @@ test('documented runtime contract matches swimmer shapes, buffers, ray.mesh.at()
     assert.equal(bySpecies[k].ribs.length, 200);
     assert.equal(bySpecies[k].view.ribs.length, 200);
     assert.equal(bySpecies[k].flare, undefined);
-    assert.equal(typeof bySpecies[k].view.hz, 'number');
+  }
+
+  // Every swimmer reports its beat rate and mood; only sharks report whether they are pushing or gliding.
+  for (const f of world.swimmers) {
+    assert.equal(typeof f.view.hz, 'number');
+    assert.ok(['calm', 'cruise', 'lively'].includes(f.mood.name));
+    assert.equal(typeof f.pushing, ['leopard', 'blacktip'].includes(f.species) ? 'boolean' : 'undefined');
   }
 });

@@ -38,9 +38,10 @@ Only three package export paths are exposed in `package.json` (`src/math.js` and
 
 Use `real-fish-physics` when building a browser aquarium, koi pond, marine visualization, or procedural fish animation that needs realistic swimming kinematics instead of a sine-wave vertex bend or a follow-the-leader rope chain:
 
-- **Reef sharks (`leopard`, `blacktip`):** Thrust vs. drag speed model, speed-blended laboratory catshark midlines (Berio, Morerod & Di Santo 2025), tracked reef-shark whole-body turns with phase-matched stroke resumption, and caudal tail-blade water load (`flare` on the blacktip).
+- **Reef sharks (`leopard`, `blacktip`):** Surge-and-glide propulsion (thrust from the drawn tail sweep vs. water drag, no scripted speed, no stalls in turns), effort- and speed-blended laboratory catshark midlines (Berio, Morerod & Di Santo 2025), tracked reef-shark whole-body turns with phase-matched stroke resumption, caudal tail-blade water load (`flare` on the blacktip), and runtime tuning via `tuneSharks({ power, wave, glide })`.
 - **Spotted eagle ray (`ray`):** Mobuliform flexible wing sheet (`mesh.verts`) with chordwise wave lag, banking foreshortening, soft rear margin flutter, and a 20-link water-damped whip tail.
 - **Pond koi (`sanke`, `kohaku`, `yamabuki`):** Continuous laboratory swimming midlines (Di Santo, Goerig et al. 2021 brook trout trials at 0.81, 1.53, and 1.79 BL/s) with speed-locked stride (0.51-0.61 BL/beat, no tail slip), smooth curved turns, and runtime tuning via `tuneKoi({ headFlex, tailWave, speed, curiosity })`.
+- **Independent moods:** Every swimmer cycles through calm, cruise and lively on its own clock (7-18 s holds, 2.5-4.5 s eases); energy scales speed and beat together. Read them from `world.moods`.
 - **Lagoon optics:** Procedural seabed, ray-folded projected caustics, refraction, depth tint, wakes, and inter-fish shadows in WebGL2 (measured at 60 FPS / 16.8 ms p99 at 1280x720 on an RTX 3080, with automatic resolution scaling under load, 0 draws while hidden/offscreen, and 0 repeated poses at 60-240 Hz).
 
 ## Top-down vs. 3D / side-view aquariums
@@ -57,6 +58,7 @@ const world = createWorld({
   seed: 'demo',          // string | number | null (omit/null for crypto random)
   activity: 'roam',      // 'roam' | 'calm' | 'lively'
   koi: { speed: 1.3 },   // optional: headFlex, tailWave, speed, curiosity
+  sharkTune: { glide: 1.1 }, // optional: power, wave, glide (both sharks)
 });
 
 // Fixed 120 Hz physics step (world dimensions: 2400 x 1350)
@@ -69,6 +71,8 @@ for (const f of world.swimmers) {
   // f.species: 'ray' | 'leopard' | 'sanke' | 'kohaku' | 'yamabuki' | 'blacktip'
   // f.view.x, f.view.y: blended world position (0..2400, 0..1350)
   // f.h: heading in unwrapped radians (latest step); f.L: body length; f.z: depth layer (112..450)
+  // f.hz: tail or wing beats per second; f.pushing: sharks only, true = stroking, false = gliding
+  // f.mood: { name: 'calm' | 'cruise' | 'lively', energy, goal, shifting }
   // f.view.bank: blended signed bank amount (positive = right turn; scaled per species)
   // f.view.points: 33 blended { x, y } joints from snout (0) to tail tip (32)
   // f.view.ribs: blended buffer (sharks: 132 floats; koi: 200 floats, pectorals at [188..195];
@@ -78,6 +82,8 @@ for (const f of world.swimmers) {
 world.beckon(1200, 675);          // invites the nearest swimmer over if walls allow (the ray often glides past)
 world.setActivity('lively');      // 'roam' | 'calm' | 'lively'
 world.tuneKoi({ headFlex: 1.3 }); // returns clamped { headFlex, tailWave, speed, curiosity }
+world.tuneSharks({ glide: 1.5 }); // returns clamped { power, wave, glide }
+world.moods;                      // [{ species, mood, energy, goal, shifting, v (body lengths/s), hz }] x 6
 ```
 
 ## Full WebGL2 lagoon API (`src/engine.js`)
@@ -90,20 +96,24 @@ world.tuneKoi({ headFlex: 1.3 }); // returns clamped { headFlex, tailWave, speed
   const lagoon = await createLagoon(document.getElementById('tank'), {
     activity: 'calm',
     // assets: '/fish/', // required with bundlers (copy assets/ to public/fish/, keep trailing slash)
-    koi: { headFlex: 1.05, tailWave: 1.15, speed: 1.3, curiosity: 2 },
+    koi: { headFlex: 1.05, tailWave: 1.15, speed: 1.3, curiosity: 2 }, // the defaults
+    sharkTune: { power: 0.8, wave: 0.95, glide: 1.1 },                 // the defaults
     onRate: (fps) => console.log(fps),
   });
 
   lagoon.follow('ray');          // species name or null for full lagoon
   lagoon.setActivity('lively');  // 'calm' | 'roam' | 'lively'
   lagoon.tuneKoi({ speed: 0.9 });
+  lagoon.tuneSharks({ glide: 1.5 });
   lagoon.beckon(1200, 675);
   lagoon.setSlowMotion(true);
   lagoon.showSpines(true);
-  // Also available: lagoon.pause(), lagoon.play(), lagoon.locate(event), lagoon.frame(t)
+  // Also available: lagoon.moods, lagoon.sharkTune, lagoon.pause(), lagoon.play(), lagoon.locate(event), lagoon.frame(t)
   // On unmount/teardown: lagoon.destroy()
 </script>
 ```
+
+The demo page also reads `?koi=1.05,1.15,1.3,2`, `?shark=0.8,0.95,1.1` (or the same values as JSON) and `?seed=anything`.
 
 ## Source map (raw files for agents)
 
@@ -113,9 +123,10 @@ world.tuneKoi({ headFlex: 1.3 }); // returns clamped { headFlex, tailWave, speed
 - [examples/react-lagoon.tsx](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/examples/react-lagoon.tsx): StrictMode-safe React + Vite wrapper for `createLagoon()`
 - [src/world.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/world.js): Headless 120 Hz simulation loop and public world API
 - [src/engine.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/engine.js): WebGL2 display loop, camera tracking, interpolation, and resize/visibility handling
-- [src/sharks.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/sharks.js): Reef shark thrust/drag kinematics, lab midlines, tracked turns, and shader
+- [src/sharks.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/sharks.js): Reef shark surge-and-glide thrust/drag kinematics, `tuneSharks()`, lab midlines, tracked turns, and shader
 - [src/ray.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/ray.js): Spotted eagle ray flexible wing-wave mesh, banking, whip tail, and shader
 - [src/koi.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/koi.js): Koi continuous lab-midline swimming, turning curvature, `tuneKoi()`, and shader
+- [src/mood.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/mood.js): Independent per-swimmer energy cycles
 - [src/water.js](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/src/water.js): Procedural seabed, ray-folded caustics, refraction, wakes, and depth shading
 - [types/world.d.ts](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/types/world.d.ts): TypeScript declarations for headless physics
 - [types/index.d.ts](https://raw.githubusercontent.com/aleksejlazarevic-source/real-fish-physics/main/types/index.d.ts): TypeScript declarations for WebGL2 lagoon renderer

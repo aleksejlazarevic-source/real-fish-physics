@@ -77,10 +77,15 @@ export function createRayMotion(f, world) {
     vb = f.speed / B;
   const lift = (p) => Math.sin(p) + 0.13 * Math.sin(2 * p - 0.6);
   function stroke() {
-    const [pace, few, extra, rest, more, deep] = PACE[world.mode],
+    // Energy sets the pace of the beat, and the beat makes the speed.
+    const e = f.mood.energy,
+      [pace_, few, extra, rest_, more_, deep] = PACE[world.mode],
+      pace = pace_ * e,
+      rest = rest_ / e,
+      more = more_ / e,
       turnIn = abs(f.steer),
       was = floor((phi + pi / 2) / TAU);
-    if (gliding && (world.clock >= until || vb < [0.32, 0.23, 0.45][world.mode] || turnIn > 0.75)) {
+    if (gliding && (world.clock >= until || vb < [0.32, 0.23, 0.45][world.mode] * e || turnIn > 0.75)) {
       gliding = false;
       left = max(1, Math.round(roll.span(few + (extra - 1) / 2, 5)));
       depthOf = 0.92 + 0.16 * roll();
@@ -352,8 +357,9 @@ export function createRayMotion(f, world) {
     sway_ = 0,
     pace = 130;
   const waver = roll.drift(2.1),
-    lane = () => (world.mode === 2 ? 305 : 275),
-    berth = () => (world.mode === 2 ? 308 : 264);
+    brisk = () => (world.mode === 2 ? 1 : smooth((f.mood.energy - 1.05) / 0.25)), // a faster ray keeps farther off the glass
+    lane = () => 275 + 30 * brisk(),
+    berth = () => 264 + 44 * brisk();
   const sim = { x: 0, y: 0, h: 0, l: 0, s: 0 },
     here = () => {
       sim.x = f.x;
@@ -518,7 +524,7 @@ export function createRayMotion(f, world) {
       dy = TIGHT * cos(h);
     return min(edge, max(margin(x - dx, y + dy), margin(x + dx, y - dy)) - TIGHT);
   }
-  Object.assign(f, { look: 0, steer: 0, bank: 0, depth: f.z, speed: vb * B });
+  Object.assign(f, { look: 0, steer: 0, bank: 0, depth: f.z, speed: vb * B, hz });
   f.advance = () => {
     if (f.target && world.clock >= courseTime) {
       here();
@@ -548,7 +554,7 @@ export function createRayMotion(f, world) {
         helm = leg.out ? leg.k : clamp(leg.k + 0.07 * sway_, -1, 1);
       } else
         for (const a of [wish, 0, -0.5, 0.5, -1, 1]) {
-          const value = min(0, clearance(a) - (world.mode === 2 ? 305 : 275)) - 34 * abs(wish - a) - 20 * abs(helm - a);
+          const value = min(0, clearance(a) - lane()) - 34 * abs(wish - a) - 20 * abs(helm - a);
           if (value > best) {
             best = value;
             helm = a;
@@ -573,6 +579,7 @@ export function createRayMotion(f, world) {
     f.y += sin(go) * f.speed * dt;
     // The body rises as the wings press down.
     f.depth += (f.z + 3.5 * weave_() - 8 * amp * sin(phi - 1.1) - f.depth) * dt * 5;
+    f.hz = hz;
     f.wing = amp * lift(phi - 1.1);
     f.stage = gliding ? 'glide' : c > 0 ? 'up' : 'down';
     spine();

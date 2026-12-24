@@ -37,10 +37,11 @@ async function load(url) {
  * @param {string|number|null} [options.seed]  Replays one run exactly. Leave out for a different run every time.
  * @param {'roam'|'calm'|'lively'} [options.activity]
  * @param {{headFlex?:number, tailWave?:number, speed?:number, curiosity?:number}|null} [options.koi]  How the koi swim.
+ * @param {{power?:number, wave?:number, glide?:number}|null} [options.sharkTune]  How the sharks surge and glide.
  * @param {(fps:number)=>void} [options.onRate]  Called about 1.5 times a second.
  */
 export async function createLagoon(stage, options = {}) {
-  const { seed = null, activity = 'roam', koi = null, onRate } = options;
+  const { seed = null, activity = 'roam', koi = null, sharkTune = null, onRate } = options;
   const resolve =
     options.resolve ??
     ((file) =>
@@ -57,7 +58,7 @@ export async function createLagoon(stage, options = {}) {
 
   const names = Object.keys(SPRITES);
   const images = await Promise.all(names.map((name) => load(resolve(SPRITES[name]))));
-  const world = createWorld({ seed, activity, koi });
+  const world = createWorld({ seed, activity, koi, sharkTune });
 
   // ---- renderers
   const kit = createGL(gl);
@@ -309,6 +310,17 @@ export async function createLagoon(stage, options = {}) {
     /** Changes any of headFlex, tailWave, speed and curiosity. Returns all four; call it with nothing to read them. */
     tuneKoi(values) {
       return world.tuneKoi(values);
+    },
+    /** Changes any of power, wave and glide. Returns all three; call it with nothing to read them. */
+    tuneSharks(values) {
+      return world.tuneSharks(values);
+    },
+    get sharkTune() {
+      return { ...world.sharkTune };
+    },
+    /** Each swimmer's mood, energy, speed and beat right now. */
+    get moods() {
+      return world.moods;
     },
     setSlowMotion(on) {
       slow = !!on;

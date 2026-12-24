@@ -13,6 +13,42 @@ export interface KoiTune {
   curiosity: number;
 }
 
+/** Shared by both sharks. */
+export interface SharkTune {
+  /** Push of a stroke and the speed it is ridden up to (0.7..1.3, default 0.8). */
+  power: number;
+  /** Body wave size, as a multiple of the lab catshark midline (0.7..1.3, default 0.95). */
+  wave: number;
+  /** How long a coast lasts between surges (0.5..2.0, default 1.1). */
+  glide: number;
+}
+
+export type MoodName = 'calm' | 'cruise' | 'lively';
+
+/** A swimmer's own energy cycle: held 7..18 s, then eased over 2.5..4.5 s. Independent of the other five. */
+export interface Mood {
+  readonly name: MoodName;
+  /** Pace multiplier right now (about 0.72..1.42; 1 is the pace the animal was tuned at). */
+  readonly energy: number;
+  /** Energy it is easing to, or already holds. */
+  readonly goal: number;
+  /** True while easing from one mood to the next. */
+  readonly shifting: boolean;
+}
+
+/** One row of `world.moods`. */
+export interface MoodReport {
+  species: Species;
+  mood: MoodName;
+  energy: number;
+  goal: number;
+  shifting: boolean;
+  /** Speed in body lengths per second. */
+  v: number;
+  /** Tail or wing beats per second. */
+  hz: number;
+}
+
 export interface Point2D {
   x: number;
   y: number;
@@ -133,8 +169,12 @@ export interface Swimmer {
   mesh?: RayMesh;
   /** Caudal-blade water load on the blacktip shark (0 on leopard shark; undefined on ray and koi). */
   flare?: number;
-  /** Koi tail-beat frequency in Hz (undefined on ray and sharks). */
-  hz?: number;
+  /** Tail or wing beats per second. */
+  hz: number;
+  /** Sharks only: true while stroking to build speed, false while gliding (undefined on ray and koi). */
+  pushing?: boolean;
+  /** Independent energy cycle; sets pace and beat together. */
+  readonly mood: Mood;
   /** Koi swimming effort scalar (undefined on ray and sharks). */
   effort?: number;
   /** Blended pose populated by `world.interpolate(alpha)`. */
@@ -150,6 +190,8 @@ export interface WorldOptions {
   activity?: Activity;
   /** Optional partial overrides for the koi tuning parameters. */
   koi?: Partial<KoiTune> | null;
+  /** Optional partial overrides for the shark tuning parameters. */
+  sharkTune?: Partial<SharkTune> | null;
 }
 
 export interface World {
@@ -168,10 +210,16 @@ export interface World {
   ripple: Ripple | null;
   /** Active koi tuning values read on every physics step. */
   koi: KoiTune;
+  /** Active shark tuning values read on every physics step. */
+  sharkTune: SharkTune;
+  /** Snapshot of all six moods, speeds and beat rates, in the order of `swimmers`. */
+  readonly moods: MoodReport[];
   /** Sets the swimming activity preset ('roam', 'calm', or 'lively'). */
   setActivity(name: Activity): void;
   /** Updates any subset of koi tuning parameters (clamped & rounded to 0.05) and returns all four. */
   tuneKoi(values?: Partial<KoiTune> | null): KoiTune;
+  /** Updates any subset of shark tuning parameters (clamped & rounded to 0.05) and returns all three. */
+  tuneSharks(values?: Partial<SharkTune> | null): SharkTune;
   /** Advances the simulation by one fixed step of 1/120 s. */
   step(): void;
   /** Populates swimmer.view with poses blended between the previous and current step (alpha in 0..1). */

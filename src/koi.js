@@ -7,12 +7,14 @@
 //          CC0; see src/data/trout-midlines.js). There are no koi in that data, so the koi here borrow a trout's stroke.
 //  lock    Speed picks the place on that ladder, and the ladder gives beats, wave size and wave speed together. Between the
 //          slowest and the fastest swim the fish covers .51 to .61 of a body length a beat, so the tail never slips.
+//          Its mood plays the whole stroke faster or slower, beats and speed alike, so that stride holds at every energy.
 //  turns   The head steers, the back follows round the same curve to the tail, and the stroke goes on riding on top of it.
 //
 // "by eye" = tuned until it looked right: turns, fins, temper and course. The stroke itself is measured.
 import { TAU, X, Y, abs, clamp, cos, dt, hypot, lerp, margin, max, min, pi, sin, smooth, wrap } from './math.js';
 import { touch } from './course.js';
 import { TROUT_MIDLINES } from './data/trout-midlines.js';
+import { applyTune, tuneFromURL } from './tune.js';
 import { optics } from './water.js';
 
 /**
@@ -32,25 +34,10 @@ export const KOI_RANGE = Object.freeze({
 });
 
 /** Copies the values it knows from `values` into `tune`, held to KOI_RANGE and rounded to steps of .05. Ignores the rest. */
-export function tuneKoi(tune, values) {
-  for (const key in KOI_RANGE) {
-    const v = values?.[key];
-    if (v != null && v !== '' && isFinite(v)) tune[key] = +(Math.round(clamp(+v, ...KOI_RANGE[key]) * 20) / 20).toFixed(2);
-  }
-  return tune;
-}
+export const tuneKoi = (tune, values) => applyTune(tune, KOI_RANGE, values);
 
 /** Reads `?koi=1.05,1.15,1.3,2` or `?koi={"headFlex":1.05,...}` from the page address. Returns null when there is none. */
-export function koiFromURL() {
-  const text = new URLSearchParams(globalThis.location?.search ?? '').get('koi')?.trim();
-  if (!text) return null;
-  try {
-    const v = text[0] === '{' ? JSON.parse(text) : text.split(',');
-    return Array.isArray(v) ? Object.fromEntries(Object.keys(KOI_RANGE).map((key, i) => [key, v[i]])) : v;
-  } catch {
-    return null;
-  }
-}
+export const koiFromURL = () => tuneFromURL('koi', KOI_RANGE);
 
 // ---- the ladder, made ready once. front and rear split each bend between headFlex and tailWave; they add up to the whole.
 const LADDER = TROUT_MIDLINES.map(({ u, hz, com, bend }) => {
@@ -180,7 +167,13 @@ export function createKoiMotion(f, world) {
     whim = world.clock + roll.span(whims, 1);
 
   // ---- mood: easy, busy, or a dash. Never a rest: the slowest mood is still a real, steady stroke.
-  let want = v,
+  // u: place on the lab ladder. zeal: how much faster or slower than the lab fish the whole stroke is played.
+  // Speed is u * zeal, beats are lab(u) * zeal.
+  const keen = (k = 1) => lerp(1, f.mood.energy, k);
+  let u = v,
+    zeal = keen();
+  v *= zeal;
+  let want = u,
     until = world.clock + roll.span(mood_),
     dashing = false;
   function mood(e) {
@@ -217,7 +210,10 @@ export function createKoiMotion(f, world) {
         goal = mood(e);
       flexOf(tune.headFlex, step);
       waveOf(tune.tailWave, step);
-      v = speedOf(goal, step, goal > speedOf.s[2] ? 0.17 : 0.26);
+      u = speedOf(goal, step, goal > speedOf.s[2] ? 0.17 : 0.26);
+      const g = max(u * keen(), 0.58);
+      zeal = (g < 1.6 ? g : 1.6 + 0.35 * tanh((g - 1.6) / 0.35)) / u; // eases off below 1.95 body lengths/s, beats and all (by eye)
+      v = u * zeal;
       // Curve asked of the head: more the farther off course, never past what a koi can fold.
       kappa = kappaOf(aimOf(top * tanh((1.75 * e) / top), step), step);
       const h0 = h;
@@ -233,9 +229,9 @@ export function createKoiMotion(f, world) {
       th[i] = h;
       td[i] = gone_;
       tick++;
-      phase = (phase + lab(v, false) * step) % 1;
+      phase = (phase + lab(u, false) * zeal * step) % 1;
     }
-    lab(v, true);
+    lab(u, true);
     const c = cos(TAU * phase),
       s = sin(TAU * phase),
       c2 = c * c - s * s,
@@ -341,7 +337,7 @@ export function createKoiMotion(f, world) {
     for (let i = 0; i < 44; i++) {
       const s = i < 28 ? side : -side,
         b = s * (bold || roll() < back_ || i % 14 > 10 ? roll.between(1.2, 2.9) : 0.12 + 0.62 * abs(roll.bell())),
-        far = max(1.3, clamp(roll.span(stretch, 3), 1.6, 9) / tune.curiosity),
+        far = max(1.3, clamp(roll.span(stretch, 3), 1.6, 9) / (tune.curiosity * keen(0.5))),
         g = curl * roll.between(0.5, 0.9);
       let px = x,
         py = y,
@@ -460,9 +456,9 @@ export function createKoiMotion(f, world) {
         leg(false);
       } else if (world.clock > whim && settled) {
         leg(true);
-        whim = world.clock + 1.2 + roll.span(whims / tune.curiosity, 1);
+        whim = world.clock + 1.2 + roll.span(whims / (tune.curiosity * keen()), 1);
       }
-      wish = wrap(course + (settled ? weave * tune.curiosity * swinging() : 0) * smooth(run / 1.2) - h);
+      wish = wrap(course + (settled ? weave * tune.curiosity * keen(0.5) * swinging() : 0) * smooth(run / 1.2) - h);
     }
     const held = wrap(aim - h);
     if (abs(wish) > 2 && wish * held < 0 && abs(held) > 0.5) wish = 3.1 * sign(held); // whichever way it has begun, it goes on
@@ -500,7 +496,7 @@ export function createKoiMotion(f, world) {
     spread = spreadOf(0.66 + 0.42 * tanh(soft(wash) * 1.25) + 0.06 * sin((world.clock + late) * 0.83), dt);
     bank = bankOf(0.4 * tanh(omega / 2) + 0.07 * tanh(wash), dt);
     f.speed = v * L;
-    f.hz = lab(v, false); // tail beats a second
+    f.hz = lab(u, false) * zeal; // tail beats a second
     f.phase = phase * TAU;
     f.turn = abs(omega) > 1.2 ? 'C' : '';
     f.effort = 1.4 * tanh(soft(wash) / 1.2);
@@ -561,6 +557,7 @@ export function createKoiMotion(f, world) {
   f.points = joints;
   f.ribs = ribs;
   f.speed = v * L;
+  f.hz = lab(u, false) * zeal;
   body(0);
   gather();
 }

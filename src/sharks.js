@@ -2,15 +2,42 @@
 //
 // The stroke is not a sine wave. It is blended from laboratory midlines recorded at nine speeds, so the body wave, its
 // amplitude envelope and the beat rate all change with speed as they do in a living shark. Turns are whole-body shapes
-// tracked from free-swimming animals and blended in over the stroke. Speed comes from thrust against drag, never from a script.
+// tracked from free-swimming animals and blended in over the stroke.
+//
+// Surge and glide: a shark never aims at a speed. It works its tail until it has built up enough way, then lets go and rides it
+// until it wants the next strokes. Thrust is read off the sideways sweep of the tail as drawn, drag comes from the water, and
+// speed is only ever the sum of the two.
 import { X, Y, abs, clamp, cos, decode, dt, hypot, lerp, margin, max, min, pi, sin, smooth, wrap } from './math.js';
 import { room, touch } from './course.js';
 import { MIDLINES } from './data/catshark-midlines.js';
 import { TURNS } from './data/reef-shark-turns.js';
 import { BLACKTIP_PARTS, BLACKTIP_WIDTH } from './data/atlas.js';
+import { applyTune, tuneFromURL } from './tune.js';
 import { aboveSampler, optics } from './water.js';
 
 for (const table of [...MIDLINES, ...Object.values(TURNS)]) table.frames ??= decode(table.data);
+
+/**
+ * What the Shark Tune sliders change, as multiples, for both sharks.
+ *  power  push of a stroke, and the speed it is ridden up to
+ *  wave   size of the body wave. 1 is the lab wave as measured
+ *  glide  how long a coast lasts. It thins the water a relaxed shark feels
+ */
+export const SHARK_DEFAULT = Object.freeze({ power: 0.8, wave: 0.95, glide: 1.1 });
+export const SHARK_RANGE = Object.freeze({ power: [0.7, 1.3], wave: [0.7, 1.3], glide: [0.5, 2] });
+
+/** Copies the values it knows from `values` into `tune`, held to SHARK_RANGE and rounded to steps of .05. Ignores the rest. */
+export const tuneSharks = (tune, values) => applyTune(tune, SHARK_RANGE, values);
+
+/** Reads `?shark=0.8,0.95,1.1` or `?shark={"power":0.8,...}` from the page address. Returns null when there is none. */
+export const sharksFromURL = () => tuneFromURL('shark', SHARK_RANGE);
+
+// ["enough way" from, to, "time to push again" from, to (body lengths/s), effort from, to] for roam, calm, lively (by eye)
+const WAY = [
+  [1.16, 1.42, 0.62, 0.74, 0.9, 1],
+  [1.0, 1.12, 0.55, 0.63, 0.78, 0.88],
+  [1.36, 1.54, 0.86, 1.02, 0.94, 1],
+];
 
 /**
  * Gives a swimmer the reef shark's motion. Adds f.advance(), f.points (33 spine joints) and
@@ -31,15 +58,33 @@ export function createSharkMotion(f, world) {
     turn = null;
   let acc = 0,
     flare = 0;
-  // Cruising speed wanders inside the comfortable range: a slow mood, now lazy and now purposeful, under a quicker unevenness.
-  const mood = roll.drift(16),
-    pace = roll.drift(3.2);
-  const wish = () =>
-    [
-      clamp(0.74 + 0.075 * mood() + 0.05 * pace(), 0.56, 0.9),
-      clamp(0.48 + 0.035 * mood() + 0.02 * pace(), 0.4, 0.56),
-      clamp(0.91 + 0.05 * mood() + 0.03 * pace(), 0.78, 1),
-    ][world.mode];
+  const tune = world.sharkTune,
+    dial = { ...tune },
+    easy = { ...tune }; // a moved slider eases in over a third of a second
+  // urge and effort: how hard it works, 0 at rest, 1 flat out.  top and low: speeds at which it lets go and pushes again;
+  // ride and rest are the same two as drawn by lot, before the mood.
+  let effort = 0.3,
+    urge = 0.3,
+    vigor = 1,
+    pushing = roll() < 0.5,
+    since = 0,
+    top = 1.2,
+    low = 0.68,
+    ride = 1.2,
+    rest = 0.68,
+    mode = -1;
+  // Energy in the stroke: the beat takes .7 of it and the speed it is ridden up to takes all of it, so an eager shark covers more
+  // water with every beat and a calm one never beats faster than it travels. A calm shark also lets go lower and glides longer.
+  const eager = (k = 1) => lerp(1, f.mood.energy, k),
+    force = () => min(1, vigor * eager(0.35));
+  function cycle() {
+    mode = world.mode;
+    const w = WAY[mode],
+      p = tune.power;
+    ride = roll.between(w[0], w[1]) * p;
+    rest = roll.between(w[2], w[3]) * lerp(1, p, 0.35);
+    vigor = roll.between(w[4], w[5]);
+  }
   // Both sharks swim on the same lab midlines, tracked turns, power and drag. The blacktip beats 6% slower (by eye).
   const tempo = f.species === 'blacktip' ? 0.94 : 1;
   const fk = new Float32Array(40),
@@ -74,6 +119,12 @@ export function createSharkMotion(f, world) {
     }
     return tempo * lerp(a.hz, b.hz, f) * min(1, 0.6 + (0.4 * speed) / MIDLINES[0].speed);
   }
+  // One effort sets both the size and the pace of the beat. Flat out is the lab wave at the lab's own beat; relaxed is a softer,
+  // slower follow-through, two thirds the size and just over half the pace (by eye). Hard strokes take the fullest recording,
+  // the catshark at 1.39 body lengths/s, from the first beat on.
+  const gait = () => min(1.38, lerp(v, max(v, 1.3), effort)),
+    size = () => lerp(0.68, 1, effort) * dial.wave,
+    beatRate = () => lab(gait(), 0, false) * lerp(0.56, 1, effort) * lerp(1, dial.power, 0.4) * eager(0.7);
   function track(d, u, k) {
     const n = d.frames.length / 34 - 1,
       t = clamp(u, 0, 1) * n,
@@ -95,57 +146,76 @@ export function createSharkMotion(f, world) {
       len,
       u: 0,
       h: heading,
-      exit: v,
       gain: -Math.sign(bend) * clamp(abs(bend) / (k === 'U' ? 2.9 : k === 'S' ? 0.94 : 0.8), 0.2, 1.19),
     };
   }
-  // Match the lab wave to the measured tail angle AND its travel direction.
-  function lock(q) {
-    const u = 0.78,
-      du = 0.032;
+  // Match the lab wave to the measured tail angle AND its travel direction, at the speed and effort it leaves the turn with.
+  function match(q) {
+    const du = 0.032,
+      k = size(),
+      s = gait(),
+      hz = beatRate();
     let err = Infinity,
       best = 0;
     for (let i = 0; i < 36; i++) {
       let loss = 0;
       for (const f of [-du, 0, du]) {
-        lab(q.exit, i / 36 + ((f * q.len) / max(0.36, q.exit)) * lab(q.exit, 0, false), true);
-        for (let j = 10; j < 32; j += 2) loss += (fk[j + 2] + q.gain * track(q.d, u + f, j + 2)) ** 2;
+        lab(s, i / 36 + ((f * q.len) / max(0.36, v)) * hz, true);
+        for (let j = 10; j < 32; j += 2) loss += (k * fk[j + 2] + q.gain * track(q.d, q.u + f, j + 2)) ** 2;
       }
       if (loss < err) {
         err = loss;
         best = i / 36;
       }
     }
-    q.match = best;
-    turn = q;
+    return best;
   }
-  // Flesh has weight: the bend follows through two 12 ms stages, so no seam in the captured data can kick the tail. A beat takes 700 ms.
+  // Flesh has weight: the bend follows through two 17 ms stages, so no seam in the captured data can kick the tail. A beat takes 500 ms.
   const flesh = new Float64Array(68),
-    supple = 1 - Math.exp(-dt / 0.012);
+    supple = 1 - Math.exp(-dt / 0.017);
   let set = false;
   const ease = (k, v) => {
     if (!set) flesh[k] = flesh[k + 34] = v;
     flesh[k] += (v - flesh[k]) * supple;
     return (flesh[k + 34] += (flesh[k] - flesh[k + 34]) * supple);
   };
+  // sweep and swing: where the tail is, sideways from the shoulder, in its own beat and in a tracked turn. wash and pumped: how fast
+  // it goes there. The motor turns those two speeds into thrust.
   let tailX = 0,
-    tailY = 0;
+    tailY = 0,
+    sweep = 0,
+    swing = 0,
+    wash = 0,
+    pumped = 0;
   function pose() {
     const q = turn,
       u = q ? q.u : 0,
       w = q ? smooth(u / 0.16) * smooth((1 - u) / 0.2) : 0;
-    lab(v, phase, true);
+    const k = size(),
+      coil = q ? q.gain * lerp(1, dial.wave, 0.4) : 0;
+    let side = 0,
+      far = 0;
+    lab(gait(), phase, true);
+    for (let i = 0; i < 40; i++) fk[i] *= k;
     let dx = fk[39],
       dy = fk[0];
     for (let i = 0; i < 32; i++) {
-      const angle = -fk[i + 2];
+      const angle = -fk[i + 2],
+        film = q ? coil * track(q.d, u, i + 2) : 0,
+        bend = q ? lerp(angle, film, w) : angle;
       if (i < 8) {
         dx += (1 - cos(angle)) / 32;
         dy -= sin(angle) / 32;
+      } else {
+        side += sin(angle) / 32;
+        far += sin(film) / 32;
       }
-      angles[i] =
-        heading + ease(i, (q ? lerp(angle, q.gain * track(q.d, u, i + 2), w) : angle) + (1 - w) * arc * (0.25 - (i + 0.5) / 32));
+      angles[i] = heading + ease(i, bend + (1 - w) * arc * (0.25 - (i + 0.5) / 32));
     }
+    wash = set ? (side - sweep) / dt : 0;
+    pumped = set && u ? (far - swing) / dt : 0;
+    sweep = side;
+    swing = far;
     dx = ease(32, (1 - w) * dx);
     dy = ease(33, (1 - w) * dy);
     bank = lerp(fk[1], q ? clamp((angles[1] - angles[18]) * 0.55, -0.56, 0.56) : 0, w);
@@ -179,26 +249,67 @@ export function createSharkMotion(f, world) {
     }
     set = true;
   }
-  // Propulsive force ramps up under load. With relaxed muscle the
-  // shoulder glides, losing momentum to linear and quadratic drag.
-  let power = 0.29;
+  // Thrust: the square of the tail's sideways speed, less as the shark catches up with its own wave (then the tail only slices along).
+  // Drag: linear and quadratic, thicker while the body works and thicker again in a bend, where the fins and the flank brake.
+  let push = 0,
+    kappa = 0,
+    was = heading,
+    wheel = 0; // how far round it has gone lately
+  const water = (w) =>
+    v * (0.12 + 0.22 * v) * lerp(1 / lerp(dial.glide * eager(-0.6), 1, w), 1.25, effort) +
+    (0.07 + 0.1 * max(0, v - 1)) * min(9, kappa * kappa) * v * v;
   function motor() {
-    let goal = wish();
-
-    if (turn) {
-      const u = turn.u;
-      const measured = track(turn.d, u, 1);
-      const load = turn.k === 'U' ? 0.32 + measured * 0.76 : turn.k === 'S' ? 0.78 + 0.5 * measured : 0.55 + 0.56 * measured;
-      goal = lerp(goal, clamp(load, 0.49, 0.89) * [0.88, 0.7, 1][world.mode], smooth(u / 0.17) * smooth((1 - u) / 0.28));
+    if (mode !== world.mode) cycle();
+    top = min(2, ride * eager());
+    low = rest * eager(0.45);
+    for (const k in dial) {
+      const e = 1 - Math.exp(-dt / 0.1);
+      easy[k] += (tune[k] - easy[k]) * e;
+      dial[k] += (easy[k] - dial[k]) * e;
     }
-
-    const drag = (u) => u * (0.21 + 0.32 * u);
-    const demand = clamp(drag(goal) + 0.5 * (goal - v), 0, drag(v) + 0.55);
-    power += (demand - power) * (1 - Math.exp(-dt * (demand > power ? 2.25 : 3.2)));
-    acc = power - drag(v);
+    since += dt;
+    const u = turn ? turn.u : 0,
+      way = turn ? 9 : room(f.x, f.y, heading, f.pad) / L;
+    // The least way a working shark keeps. A tracked turn is played by the water covered, so without this a shark that came in slow
+    // would also pump slowly, push with the square of that, and stall with its tail still going.
+    const keep = 0.66 * lerp(1, dial.power, 0.3) * eager(0.4);
+    // A turn is its own work. As it comes out of one it pushes off, unless it still has plenty of way on.
+    if (turn) {
+      const go = u > 0.62 && v < 0.94 * top;
+      if (go !== pushing) {
+        pushing = go;
+        since = 0;
+      }
+    } else if (pushing ? v >= top || since > 4.5 || (way < 0.9 && v > 0.8) : v <= low && (way > 1.3 || v < 0.8 * low)) {
+      pushing = !pushing;
+      since = 0;
+      if (pushing) cycle();
+    }
+    // Muscle takes a moment to gather and longer to let go.
+    const ready = 1 - Math.exp(-dt / (pushing ? 0.1 : 0.2));
+    urge += ((pushing ? force() : 0) - urge) * ready;
+    effort += (urge - effort) * ready;
+    const hz = beatRate(),
+      w = turn ? smooth(u / 0.16) * smooth((1 - u) / 0.2) : 0;
+    kappa += ((heading - was) / (v * dt) - kappa) * (1 - Math.exp(-dt / 0.08));
+    wheel += heading - was - (wheel * dt) / 11;
+    was = heading;
+    // In a tracked turn the first swing coils the body and mostly steers; the pumps after it push. Below .75 body lengths/s the
+    // muscle sets how hard, not the way that was lost.
+    const pump =
+      1.1 * force() ** 2 * max(0, 1.04 * top - v) * clamp(0.75 / v, 1, 3) ** 2 * lerp(0.12, 1, smooth((u - 0.16) / 0.3));
+    let thrust = lerp(2.5 * max(0, 1 - v / (1.1 * hz)) * dial.power * wash * wash, pump * pumped * pumped, w);
+    // Nearing that least way, the tail at least pays for the water it stirs; under it, it wins some back.
+    if (turn || pushing) thrust = max(thrust, water(w) * (1 - smooth((v - keep) / 0.16)) + 1.2 * max(0, keep - v));
+    push += (thrust - push) * (1 - Math.exp(-dt / 0.05));
+    acc = push - water(w);
     v += acc * dt;
-    phase = (phase + lab(v, 0, false) * dt) % 1;
+    phase = (phase + hz * dt) % 1;
+    f.hz = hz;
+    f.pushing = pushing;
   }
+  /** After about half a turn more one way than the other, the other side is due. */
+  const spun = () => (abs(wheel) > 3 ? -Math.sign(wheel) : 0);
   const bearing = (q, u) => q.h + q.bend * track(q.d, u, 0);
   // ---- course. No route, no timetable: each decision imagines a few dozen courses (a captured turn, or none, then a coast along
   // a slight arc of chance length), drops those that end near a wall and picks one by lot. Which side it turns to is a coin toss.
@@ -262,12 +373,16 @@ export function createSharkMotion(f, world) {
         far,
         port,
         star,
-        score: (port + star) / 22 - 1.0 * (q ? 0.4 * been + 0.6 * sum : sum) - Math.log(-Math.log(1 - roll() * 0.999999)),
+        score:
+          (port + star) / 22 +
+          1.2 * min(far, 5) -
+          1.0 * (q ? 0.4 * been + 0.6 * sum : sum) -
+          Math.log(-Math.log(1 - roll() * 0.999999)),
       };
     }
     // Toss for a side, then for the kind of turn: slight, dodging, wide or right round. If the walls forbid that side, coast to
     // where there is room for it; only then turn the other way.
-    const side = owed || f.memory.side(),
+    const side = owed || spun() || f.memory.side(),
       stay = !wall && !owed && roll() < 0.2;
     owed = 0;
     const kinds = [
@@ -281,7 +396,7 @@ export function createSharkMotion(f, world) {
       .sort((a, b) => b[0] - a[0]);
     const coast = () => [
       roll() < 0.35 ? roll.side() * roll.between(0.16, 0.42) : 0.09 * roll.bell(),
-      clamp(roll.span(3.2), 0.3, 8),
+      clamp(roll.span(4.2), 0.3, 8),
     ];
     for (const step of stay ? [2, 1, 3] : wall ? [1, 3] : [1, 2, 3]) {
       let best = null;
@@ -305,7 +420,7 @@ export function createSharkMotion(f, world) {
         if (step === 2 && !stay) owed = side;
         plan = best;
         left = best.far;
-        if (best.q) lock(best.q);
+        if (best.q) turn = best.q;
         return true;
       }
     }
@@ -334,7 +449,7 @@ export function createSharkMotion(f, world) {
       }
     plan = { arc: 0, far: 0.3 };
     left = 0.3;
-    lock(q);
+    turn = q;
   }
   function navigate() {
     const wall = f.target ? room(f.x, f.y, heading, f.pad + 45) / L < 1.06 : cornered();
@@ -383,7 +498,7 @@ export function createSharkMotion(f, world) {
       if (f.target && aim * sign > 0) test(abs(aim) < 1.17 ? 'C' : 'U', aim, 2.4);
       for (const b of [1.32, 1.74, 2.11, 2.58, 2.91, pi]) test('U', b * sign, wall ? 0.5 : 0);
     }
-    if (choice) lock(choice);
+    if (choice) turn = choice;
     else {
       f.target = null;
       if (!explore(true)) escape();
@@ -395,26 +510,28 @@ export function createSharkMotion(f, world) {
     motor();
     const prev = heading,
       bow = turn || f.target ? 0 : plan.arc + 0.05 * waver();
-    // Between turns the coast bends a little; into a turn that bend lets go.
-    arc += (bow - arc) * (1 - Math.exp(-dt * (turn ? 5 : 1.4)));
-    heading += arc * v * dt;
-    if (turn) turn.h += arc * v * dt;
-    else left -= v * dt;
+    // Between turns the coast bends a little; into a turn that bend lets go. Both ease over a distance, not a time, so a fast shark
+    // keeps to its course as well as a slow one.
+    const go = v * dt;
+    arc += (bow - arc) * (1 - Math.exp(-go * (turn ? 6.8 : 1.9)));
+    heading += arc * go;
+    if (turn) turn.h += arc * go;
+    else left -= go;
     f.memory.mark();
     if (turn) {
       const q = turn,
         last = q.u;
-      q.u = min(1, q.u + (dt * v) / q.len);
+      q.u = min(1, q.u + go / q.len);
       heading = bearing(q, q.u);
       // Match the departing lab stroke while the captured turn has full weight.
-      if (last < 0.78 && q.u >= 0.78) phase = q.match;
+      if (last < 0.78 && q.u >= 0.78) phase = match(q);
       if (q.u === 1) {
         turn = null;
         left = plan.far;
       }
     }
-    x += dt * v * cos((prev + heading) / 2);
-    y += dt * v * sin((prev + heading) / 2);
+    x += go * cos((prev + heading) / 2);
+    y += go * sin((prev + heading) / 2);
     f.x = x * L;
     f.y = y * L;
     f.h = heading;
@@ -441,6 +558,8 @@ export function createSharkMotion(f, world) {
   }
   f.points = joints;
   f.ribs = ribs;
+  f.hz = beatRate();
+  f.pushing = pushing;
   gather();
 }
 /** Draws the leopard-patterned reef shark: one elastic sheet with banking pectorals. */

@@ -1,6 +1,6 @@
 {
   "name": "real-fish-physics",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Real-motion fish swimming for the web: reef sharks, a spotted eagle ray and koi, seen from above. WebGL2 renderer plus a headless JavaScript physics core. Zero dependencies.",
   "type": "module",
   "license": "MIT",
